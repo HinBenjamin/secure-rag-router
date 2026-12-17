@@ -27,7 +27,7 @@ from src.core.router import (
 )
 from src.core.security import Identity, PIIType, get_identity, redact_pii
 from src.core.telemetry import log_query_completed, log_query_failed
-from src.domain.retriever import Retriever
+from src.domain.retriever import Retriever, resolve_corpus_path
 
 APP_VERSION = "0.3.0"
 INDEX_HTML = Path(__file__).resolve().parent / "static" / "index.html"
@@ -52,7 +52,7 @@ def create_app(
         system_prompt=load_system_prompt(),
         prompt_version=PROMPT_VERSION,
     )
-    retriever = Retriever.from_jsonl()
+    retriever = Retriever.from_jsonl(resolve_corpus_path())
 
     app = FastAPI(
         title="Secure RAG Router",
@@ -107,6 +107,7 @@ def create_app(
                     title=hit.title,
                     classification=hit.classification,
                     score=hit.score,
+                    source=hit.source,
                 )
             )
 

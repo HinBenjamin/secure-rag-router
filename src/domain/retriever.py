@@ -5,6 +5,7 @@ Python BM25 index keeps the project dependency-free and deterministic.
 """
 
 import math
+import os
 import re
 import unicodedata
 from collections import Counter
@@ -16,6 +17,11 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from src.core.security import Role, can_access
 
 DEFAULT_CORPUS_PATH = Path(__file__).resolve().parents[2] / "data" / "corpus.jsonl"
+
+
+def resolve_corpus_path() -> Path:
+    value = (os.getenv("CORPUS_PATH") or "").strip()
+    return Path(value) if value else DEFAULT_CORPUS_PATH
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 _STOPWORDS = frozenset(

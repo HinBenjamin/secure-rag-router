@@ -710,7 +710,7 @@
             var main = el("div", "source-main");
             main.append(el("span", "source-title", source.title));
             var score = Math.round((Number(source.score) || 0) * 100);
-            main.append(el("span", "source-meta", source.doc_id + " · pertinence " + score + " %"));
+            main.append(el("span", "source-meta", (source.source || source.doc_id) + " · " + source.doc_id + " · pertinence " + score + " %"));
             item.append(main);
             list.append(item);
           });

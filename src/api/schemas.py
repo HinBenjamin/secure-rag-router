@@ -38,6 +38,11 @@ class Source(BaseModel):
         le=1.0,
         description="Pertinence normalisée entre 0 et 1.",
     )
+    source: str = Field(
+        min_length=1,
+        max_length=200,
+        description="Emplacement du passage, par exemple fichier.pdf#page=12.",
+    )
 
 
 class RoutingInfo(BaseModel):

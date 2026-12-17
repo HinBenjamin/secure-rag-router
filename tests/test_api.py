@@ -153,6 +153,40 @@ def test_demo_page_is_served_at_root() -> None:
     assert "/docs" in html
 
 
+def test_sources_expose_source_path() -> None:
+    scoped_client, _ = _make_client()
+    body = _query(
+        scoped_client, "Quels sont les horaires d'accueil ?", PUBLIC_HEADERS
+    ).json()
+    assert body["sources"][0]["source"] == "handbook/access.md"
+
+
+def test_corpus_path_env_selects_corpus(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    corpus = tmp_path / "corpus.jsonl"
+    corpus.write_text(
+        json.dumps(
+            {
+                "doc_id": "avis-test-p3-c1",
+                "title": "Avis test — Toxicité",
+                "classification": "public",
+                "content": "La DJA du glyphosate est de 0,5 mg/kg.",
+                "source": "avis-test.pdf#page=3",
+                "updated_at": "2023-05-01",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("CORPUS_PATH", str(corpus))
+    scoped_client, _ = _make_client()
+    body = _query(
+        scoped_client, "Quelle est la DJA du glyphosate ?", PUBLIC_HEADERS
+    ).json()
+    assert body["sources"][0]["source"] == "avis-test.pdf#page=3"
+
+
 def test_query_requires_api_key() -> None:
     response = client.post("/v1/query", json={"question": "Quels sont les horaires ?"})
     assert response.status_code == 401
@@ -182,6 +216,7 @@ def test_response_contract_for_each_role(api_key: str, role: str) -> None:
             "title": "Horaires et accès au siège",
             "classification": "public",
             "score": 1.0,
+            "source": "handbook/access.md",
         }
     ]
     assert body["routing"] == {
