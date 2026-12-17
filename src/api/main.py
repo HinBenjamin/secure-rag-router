@@ -53,6 +53,7 @@ from src.domain.retriever import Retriever, resolve_corpus_path, split_source
 
 APP_VERSION = "0.3.0"
 INDEX_HTML = Path(__file__).resolve().parent / "static" / "index.html"
+SEARCH_HTML = Path(__file__).resolve().parent / "static" / "search.html"
 
 
 def resolve_llm_max_classification() -> Role:
@@ -110,6 +111,10 @@ def create_app(
     @app.get("/", include_in_schema=False)
     def demo_page() -> FileResponse:
         return FileResponse(INDEX_HTML, media_type="text/html")
+
+    @app.get("/recherche", include_in_schema=False)
+    def search_page() -> FileResponse:
+        return FileResponse(SEARCH_HTML, media_type="text/html")
 
     @app.get("/healthz", response_model=HealthResponse, tags=["ops"])
     def healthz() -> HealthResponse:

@@ -187,6 +187,17 @@ def test_corpus_path_env_selects_corpus(
     assert body["sources"][0]["source"] == "avis-test.pdf#page=3"
 
 
+def test_search_page_is_served() -> None:
+    response = client.get("/recherche")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    html = response.text
+    for marker in ('id="q"', "/v1/search", "/v1/documents/", 'name="role"', "Aucun résultat"):
+        assert marker in html
+    assert "pertinence" not in html.lower()
+    assert "innerHTML" not in html
+
+
 def test_query_requires_api_key() -> None:
     response = client.post("/v1/query", json={"question": "Quels sont les horaires ?"})
     assert response.status_code == 401
