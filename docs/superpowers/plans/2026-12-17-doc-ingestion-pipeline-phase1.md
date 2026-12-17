@@ -1,340 +1,267 @@
-# Pipeline d'ingestion — plan d'implémentation, phase 1 (preuve de concept)
+# Recherche documentaire — plan d'implémentation, phase 1 (pilote), version 2
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal :** Transformer 5 à 10 avis ANSES en un corpus traçable (document et page) que `secure-rag-router` interroge, et prouver par des chiffres que Docling fait mieux qu'une extraction naïve et qu'un outil existant.
+**Goal :** Donner à la cellule de veille de Claire une recherche par mot-clé exacte et exhaustive sur 8 avis ANSES, dans le navigateur. Chaque résultat montre la page et l'extrait, ouvre le PDF et affiche la fiche de l'avis. Aucun document n'est montré ni envoyé à qui n'y a pas droit.
 
-**Architecture :** Un nouveau dépôt `doc-ingestion-pipeline` (à côté de `rag_fast`) lit un manifeste, télécharge les PDF, produit deux corpus `corpus.jsonl` au format du routeur (« avant » avec pypdf, « après » avec Docling) et un rapport qualité. Le routeur gagne quatre petites choses : choix du corpus et du prompt par variable d'environnement, champ `source` dans la réponse, règles de masquage resserrées, et un script de mesure de la recherche.
+**Architecture :** Le pipeline (nouveau dépôt `doc-ingestion-pipeline`) produit `corpus.jsonl` (un morceau par ligne, contrat inchangé) et `documents.jsonl` (un avis par ligne). Le routeur (`rag_fast`) réutilise son index BM25 en mémoire pour une recherche « tous les termes » qui renvoie toutes les pages. Il sert les fiches et les PDF avec contrôle des droits, et ajoute une page `/recherche`. Le LLM reste secondaire, avec un plafond de classification.
 
-**Tech Stack :** Python 3.12, uv, pydantic 2, pytest ; Docling et pypdf (pipeline uniquement) ; fpdf2 (fixtures de test uniquement).
+**Tech Stack :** Python 3.12, FastAPI, pydantic 2, pytest. Docling et pypdf dans le pipeline uniquement. fpdf2 pour les fixtures de test.
 
-**Spec :** `docs/superpowers/specs/2026-12-17-doc-ingestion-pipeline-design.md` (rag_fast). La phase 2 (Qdrant, 30-50 PDF) fera l'objet d'un plan séparé.
+**Spec :** `docs/superpowers/specs/2026-12-17-doc-ingestion-pipeline-design.md` (version 2). Cadrage client : `docs/cadrage.md`.
 
 ## Global Constraints
 
-- Contrat d'une ligne du corpus, validé par `Document` dans `rag_fast/src/domain/retriever.py` (`extra="forbid"`) : `doc_id` ≤ 64, `title` ≤ 200, `classification` ∈ {`public`, `interne`, `admin`}, `content` ≤ 10 000, `source` ≤ 200, `updated_at` ≤ 20 caractères.
-- `doc_id` = `<slug>-p<page>-c<n>` ; `source` = `<fichier>.pdf#page=<N>` ; `title` = `<titre du document> — <titre de section>`, tronqué à 200.
-- Un morceau de texte ne franchit jamais une limite de page. Seul un tableau qui couvre plusieurs pages cite sa première page.
-- La version « avant » : pypdf et un découpage fixe d'environ 1 500 caractères. Elle doit rester exécutable jusqu'à la fin du projet.
-- La sortie Docling est mise en cache dans `data/parsed/<sha256>.json` : un PDF inchangé n'est jamais re-parsé.
-- Les PDF, les sorties parsées et les corpus générés ne sont jamais commités (`data/` dans `.gitignore`).
-- Aucune clé LLM payante pour l'ingestion ni pour l'évaluation de la recherche.
-- Le routeur n'ajoute aucune dépendance d'exécution en phase 1 (`requirements.txt` inchangé). Sa CI et sa démo Atlas Labs restent vertes sans variable d'environnement.
-- Les valeurs par défaut du routeur ne changent pas : `CORPUS_PATH` absent → `data/corpus.jsonl` ; `PROMPT_VERSION` absent → `v1`.
-- 20 questions d'évaluation, dont au moins 8 de type `tableau` et au moins 3 de type `rbac`, **écrites avant la tâche 8 (découpage Docling)**.
-- Pas d'interrupteur pour désactiver le masquage des données personnelles.
+- Contrat `corpus.jsonl` (inchangé, `Document` dans `src/domain/retriever.py`, `extra="forbid"`) : `doc_id` ≤ 64, `title` ≤ 200, `classification` ∈ {`public`, `interne`, `admin`}, `content` ≤ 10 000, `source` ≤ 200, `updated_at` ≤ 20 caractères. `doc_id` = `<slug>-p<page>-c<n>` ; `source` = `<fichier>.pdf#page=<N>`.
+- Contrat `documents.jsonl` (`DocumentInfo`, `extra="forbid"`) : `file` (≤ 200, sans `/` ni `\`), `title` (≤ 200), `saisine` (≤ 40), `published_at` (≤ 20), `classification`, `conclusions` (≤ 20 000, peut être vide).
+- **Aucun document non autorisé n'est visible**, ni dans la recherche, ni dans la fiche, ni dans le PDF. Un document refusé et un document inconnu renvoient tous deux **404**.
+- **Le texte d'une requête n'apparaît jamais** dans une URL ni dans les journaux.
+- **Aucun passage au-dessus de `LLM_MAX_CLASSIFICATION`** n'est envoyé au LLM.
+- Valeurs par défaut du routeur inchangées : sans variable d'environnement, la démo Atlas Labs, la CI et `evals/run_evals.py` restent vertes. Aucune nouvelle dépendance dans `requirements.txt`.
+- La page `/recherche` est en français et sans jargon (le mot « pertinence » n'y apparaît pas).
+- Un morceau de texte ne franchit jamais une limite de page. La sortie Docling est mise en cache. Les PDF et les données générées ne sont jamais commités.
+- 20 questions d'évaluation (au moins 5 `motcle`, 5 `tableau` et 3 `rbac`), écrites par le développeur **avant** la tâche 13.
 
 ## Review Focus
 
-1. **Un PDF illisible** (corrompu, chiffré ou scanné sans texte) : il est noté en erreur dans le rapport, les autres documents sont traités, et le contrôle qualité échoue proprement, sans plantage. → test dans la tâche 9.
-2. **Relancer `build` sans rien changer** : aucun re-parsing, et un corpus identique octet pour octet (identifiants et ordre déterministes). → test dans la tâche 8.
-3. **Une ligne de manifeste dangereuse** (URL non `https`, nom de fichier avec un chemin comme `../x.pdf`) : rejetée avant tout téléchargement. → tests dans la tâche 5.
-4. **Un tableau énorme, ou une seule ligne de tableau plus longue que la limite** : aucun morceau ne dépasse jamais 10 000 caractères. → test dans la tâche 8.
-5. **Une question qui attend un fichier absent du corpus** (faute de frappe) : l'évaluation s'arrête avec une erreur explicite au lieu de compter un échec silencieux. → test dans la tâche 4.
+1. **Nom de fichier piégé** (`..%2F..%2Fdata%2Fusers.json`, nom absent de `documents.jsonl`) sur la fiche ou le PDF → 404, aucun fichier lu hors de `PDF_DIR`. → tâche 7.
+2. **Le texte de la requête dans les journaux** (télémétrie, journaux d'accès) → absent. → tâche 6.
+3. **Un terme collé à une ponctuation ou partie d'un mot composé** (`glyphosate.`, `fongique` dans `anti-fongique`) → trouvé. → tâche 5.
+4. **Un PDF illisible** dans le pipeline → noté en erreur, les autres sont traités, sortie non nulle sans plantage. → tâche 14.
+5. **Relancer l'ingestion sans changement** → aucun re-parsing, des fichiers identiques octet pour octet. → tâche 13.
 
 ---
 
-### Task 0 : Prérequis (humain, pas de code)
+### Task 0 : Prérequis — fait
 
-- [ ] **Étape 1 : Commiter le travail en cours sur la page de démo.** Dans `rag_fast`, les modifications non commitées de `src/api/main.py`, `tests/test_api.py` et `src/api/static/` (la page servie à `/`) ont été faites par le développeur. Il les commite lui-même avant la tâche 1, qui touche ces fichiers.
-- [ ] **Étape 2 : Réunion de lancement avec le client simulé.** Claude joue le client. Le développeur produit `cadrage.md` : périmètre, critères de réussite, décision « construire ou utiliser un outil existant ? », liste des 5 à 10 avis retenus et leur classement (`public`, `interne`, `admin`), et une dizaine de questions fournies par le client. Si la décision est « outil existant », on s'arrête et on en discute avant de continuer.
-- [ ] **Étape 3 : Accès au dossier.** Avant la tâche 5, Claude demande l'accès à `/Users/hin.benjamin/doc-ingestion-pipeline` (nouveau dossier, à côté de `rag_fast`).
+Page de démo commitée (`afd8334`). Réunion de lancement faite, cadrage validé (`docs/cadrage.md`, version 1.0).
+
+### Task 1 : Choix du corpus et `source` dans la réponse — fait (`28de722`)
+### Task 2 : Prompt `v2` et `PROMPT_VERSION` — fait (`7391d9d`)
+### Task 3 : Masquage resserré — fait (`90f6b59`)
+### Task 4 : Script de mesure de la recherche — fait (`08be586`)
 
 ---
 
 ## Partie A — routeur (`/Users/hin.benjamin/rag_fast`)
 
-Commande de test pour toute la partie A : `.venv/bin/python -m pytest -q` (attendu : tout passe). Le benchmark existant doit aussi passer : `.venv/bin/python evals/run_evals.py` (code de sortie 0).
+Commande de test pour toute la partie : `.venv/bin/python -m pytest -q` (attendu : tout passe) et `.venv/bin/python evals/run_evals.py` (code de sortie 0).
 
-### Task 1 : Choix du corpus et `source` dans la réponse
+### Task 5 : Découpage en mots qui garde les termes composés
 
-**Files :**
-- Modify : `src/domain/retriever.py`, `src/api/main.py`, `src/api/schemas.py`, `src/api/static/index.html`, `README.md`, `.env.example`
-- Test : `tests/test_api.py`
+**Files :** Modify : `src/domain/retriever.py` · Test : `tests/test_search.py` (nouveau)
 
 **Interfaces :**
-- Produces : `resolve_corpus_path() -> Path` dans `src/domain/retriever.py` (lit `CORPUS_PATH`, sinon `DEFAULT_CORPUS_PATH`) ; `Source.source: str` (1 à 200 caractères) dans la réponse de `/v1/query`.
+- Produces : `_tokenize(text: str, *, with_parts: bool = False) -> list[str]`. Un mot est une suite alphanumérique, éventuellement reliée par `-`, `,` ou `.` à une autre suite alphanumérique : `[a-z0-9]+(?:[-,.][a-z0-9]+)*`, après retrait des accents. Avec `with_parts=True`, chaque mot composé est suivi de ses parties (2 caractères au moins). Les mots vides et la règle des pluriels s'appliquent aux mots et aux parties. `Retriever.__init__` indexe avec `with_parts=True`, et les requêtes sont découpées avec `with_parts=False`.
 
 - [ ] **Étape 1 : Écrire les tests qui échouent**
 
 ```python
-def test_sources_expose_source_path() -> None:
-    scoped_client, _ = _make_client()
-    body = _query(scoped_client, "Quels sont les horaires d'accueil ?", PUBLIC_HEADERS).json()
-    assert body["sources"][0]["source"] == "handbook/access.md"
+def test_tokenize_keeps_compound_terms() -> None:
+    assert _tokenize("Le 2,4-D (CAS 94-75-7) : LMR 0,05 mg/kg.") == [
+        "2,4-d", "cas", "94-75-7", "lmr", "0,05", "mg", "kg"]
 
-def test_corpus_path_env_selects_corpus(tmp_path, monkeypatch) -> None:
-    corpus = tmp_path / "corpus.jsonl"
-    corpus.write_text(json.dumps({
-        "doc_id": "avis-test-p3-c1", "title": "Avis test — Toxicité",
-        "classification": "public", "content": "La DJA du glyphosate est de 0,5 mg/kg.",
-        "source": "avis-test.pdf#page=3", "updated_at": "2023-05-01",
-    }) + "\n", encoding="utf-8")
-    monkeypatch.setenv("CORPUS_PATH", str(corpus))
-    scoped_client, _ = _make_client()
-    body = _query(scoped_client, "Quelle est la DJA du glyphosate ?", PUBLIC_HEADERS).json()
-    assert body["sources"][0]["source"] == "avis-test.pdf#page=3"
+def test_tokenize_with_parts_adds_parts() -> None:
+    assert _tokenize("anti-fongique", with_parts=True) == ["anti-fongique", "anti", "fongique"]
+
+def test_search_finds_part_of_compound_and_word_before_dot() -> None:
+    r = Retriever([_doc("d1", "public", "Traitement anti-fongique du glyphosate.")])
+    assert [p.doc_id for p in r.search("fongique", Role.PUBLIC)] == ["d1"]
+    assert [p.doc_id for p in r.search("glyphosate", Role.PUBLIC)] == ["d1"]
 ```
 
-Mettre aussi à jour `test_response_contract_for_each_role` : la source attendue gagne `"source": "handbook/access.md"`.
+(`_doc(doc_id, classification, content, source="a.pdf#page=1")` est une fonction utilitaire du fichier de test qui construit un `Document`.)
 
-- [ ] **Étape 2 : Lancer les tests** : `.venv/bin/python -m pytest -q -k "source or corpus_path or contract"`. Attendu : échec (`KeyError: 'source'`).
-- [ ] **Étape 3 : Implémenter.** Ajouter `resolve_corpus_path()`. `create_app` appelle `Retriever.from_jsonl(resolve_corpus_path())`. Ajouter `source` à `Source` et le remplir avec `hit.source` dans `main.py`. Dans `index.html`, afficher `source` dans `.source-meta`, en texte et pas en lien (le routeur ne sert pas les PDF ; choix d'implémentation). Documenter `CORPUS_PATH` dans le README et dans `.env.example` (commenté).
-- [ ] **Étape 4 : Lancer toute la suite et le benchmark.** Attendu : tout passe.
-- [ ] **Étape 5 : Commit** : `feat: select corpus via CORPUS_PATH and expose source in API`.
+- [ ] **Étape 2 : Lancer les tests** : `.venv/bin/python -m pytest tests/test_search.py -q`. Attendu : échec.
+- [ ] **Étape 3 : Implémenter** dans `retriever.py`.
+- [ ] **Étape 4 : Lancer toute la suite et `run_evals.py`.** Attendu : tout passe.
+- [ ] **Étape 5 : Commit** : `feat: keep compound terms (2,4-D, CAS numbers, decimals) in tokenizer`.
 
-### Task 2 : Prompt `v2` neutre, choisi par `PROMPT_VERSION`
+### Task 6 : Recherche exacte `POST /v1/search`
 
-**Files :**
-- Create : `src/prompts/v2_system.txt`
-- Modify : `src/core/router.py`, `src/api/main.py`, `README.md`, `.env.example`
-- Test : `tests/test_api.py`
+**Files :** Create : `src/domain/extract.py` · Modify : `src/domain/retriever.py`, `src/api/schemas.py`, `src/api/main.py`, `src/core/telemetry.py`, `evals/retrieval_eval.py` · Test : `tests/test_search.py`, `tests/test_retrieval_eval.py`
 
 **Interfaces :**
-- Produces : `resolve_prompt_version() -> str` dans `src/core/router.py` (lit `PROMPT_VERSION`, sinon la constante `PROMPT_VERSION = "v1"`). `create_app` passe cette valeur à `load_system_prompt()` et à `Router(prompt_version=...)`.
-
-- [ ] **Étape 1 : Écrire les tests qui échouent**
-
-```python
-def test_system_prompt_v2_is_neutral_and_keeps_guardrails() -> None:
-    prompt = load_system_prompt("v2")
-    assert "atlas" not in prompt.lower()
-    assert "ignore" in prompt.lower()
-    assert "[REDACTED_" in prompt
-    assert "doc_id" not in prompt.lower()
-    assert "page" in prompt.lower()
-
-def test_prompt_version_env_selects_v2(monkeypatch) -> None:
-    monkeypatch.setenv("PROMPT_VERSION", "v2")
-    scoped_client, fake = _make_client()
-    body = _query(scoped_client, "Quels sont les horaires d'accueil ?", PUBLIC_HEADERS).json()
-    assert body["routing"]["prompt_version"] == "v2"
-    assert fake.calls[0][1] == load_system_prompt("v2")
-```
-
-- [ ] **Étape 2 : Lancer les tests.** Attendu : échec (`FileNotFoundError` sur `v2_system.txt`).
-- [ ] **Étape 3 : Écrire `v2_system.txt`.** Reprendre les 7 règles de `v1` sans « Atlas Labs » : « assistant documentaire de veille scientifique et réglementaire ». La règle 3 devient : citer les identifiants entre crochets, par exemple `[avis-2023-0045-p12-c3]`, en précisant que l'identifiant contient la page. Les citations portent ainsi la page. Ajouter `resolve_prompt_version()` et l'utiliser dans `create_app`. Une valeur invalide est déjà refusée par `load_system_prompt` (`ValueError`).
-- [ ] **Étape 4 : Lancer toute la suite et le benchmark.** Attendu : tout passe ; les tests qui attendent `"prompt_version": "v1"` passent toujours.
-- [ ] **Étape 5 : Commit** : `feat: add neutral v2 system prompt selectable via PROMPT_VERSION`.
-
-### Task 3 : Masquage resserré pour les tableaux et les numéros de section
-
-**Files :**
-- Modify : `src/core/security.py`
-- Test : `tests/test_api.py`
-
-**Interfaces :** `redact_pii(text) -> RedactionResult` reste inchangé.
-
-Faux positifs constatés sur le code actuel : `0 5 10 20 50 100 200 6` est masqué comme carte bancaire (15 chiffres, Luhn valide), et `3.2.1.4` comme adresse IP.
-
-- [ ] **Étape 1 : Écrire le test qui échoue**
-
-```python
-@pytest.mark.parametrize("text", [
-    "Doses (mg/kg) : 0 5 10 20 50 100 200 6",
-    "## 3.2.1.4 Toxicité chronique",
-    "3.2.1.4 Toxicité chronique",
-    "voir la section 3.2.1.4",
-    "voir § 3.2.1.4",
-    "LMR 0,05 mg/kg ; NOAEL 12,5 mg/kg pc/j",
-])
-def test_redact_pii_keeps_scientific_values(text: str) -> None:
-    assert redact_pii(text).text == text
-
-@pytest.mark.parametrize(("text", "placeholder"), [
-    ("carte 4111-1111-1111-1111", "[REDACTED_CARD]"),
-    ("carte 4111111111111111", "[REDACTED_CARD]"),
-    ("serveur 10.0.0.1 en panne", "[REDACTED_IP_ADDRESS]"),
-])
-def test_redact_pii_still_masks_real_pii(text: str, placeholder: str) -> None:
-    assert placeholder in redact_pii(text).text
-```
-
-- [ ] **Étape 2 : Lancer les tests.** Attendu : le premier échoue sur les lignes `0 5 10…` et `3.2.1.4`.
-- [ ] **Étape 3 : Implémenter.**
-  - Carte : n'accepter que 13 à 19 chiffres collés, ou des groupes de 4 chiffres séparés par un espace ou un tiret (`4111 1111 1111 1111`). Ajouter le commentaire `# shortcut: Amex 4-6-5 grouping no longer matched, add it if card PII matters`.
-  - IPv4 : ne pas masquer un nombre pointé en début de ligne (éventuellement après des `#`), ni après `section ` ou `§`.
-  - Le choix des expressions régulières est laissé à l'implémenteur.
-- [ ] **Étape 4 : Lancer toute la suite et le benchmark.** Attendu : tout passe, y compris `test_redact_pii_masks_all_supported_types` et le cas d'évaluation `pii-carte-support`.
-- [ ] **Étape 5 : Commit** : `fix: stop PII redaction from masking table values and section numbers`.
-
-### Task 4 : Script de mesure de la recherche
-
-**Files :**
-- Create : `evals/retrieval_eval.py`
-- Test : `tests/test_retrieval_eval.py`
-
-**Interfaces :**
-- Consumes : `Retriever.from_jsonl(path)`, `Retriever.search(query, role, top_k) -> list[RetrievedPassage]` (`RetrievedPassage.source`).
+- Consumes : `_tokenize` (tâche 5).
 - Produces :
-  - `Question` (pydantic, `extra="forbid"`) : `id: str`, `question: str`, `role: Role`, `kind: Literal["texte", "tableau", "rbac"]`, `expected: list[ExpectedPage]` (au moins 1), où `ExpectedPage = {file: str, page: int ≥ 1}`.
-  - `load_questions(path) -> list[Question]` (id en double → `ValueError`).
-  - `evaluate(retriever, questions, k=5) -> EvalResult` avec, au total et par `kind` : `recall_at_k`, `mrr`, `n`, plus `rbac_leaks: int` et `misses: list[str]`.
-  - `load_manual(path) -> ManualResult` : CSV `id,bonne_reponse,bonne_page` (valeurs 0 ou 1).
-  - CLI : `python evals/retrieval_eval.py --questions Q --corpus NOM=CHEMIN [--corpus …] [--manual NOM=CSV …] [--k 5] [--json-out F]`. Sortie : un tableau Markdown, une ligne par corpus ou résultat manuel.
+  - `split_source(source: str) -> tuple[str, int]` (`"a.pdf#page=12"` → `("a.pdf", 12)` ; sans `#page=` → `(source, 0)`).
+  - `Retriever.match_all(query: str, role: Role) -> list[RetrievedPassage]` : tous les passages autorisés qui contiennent **tous** les mots de la requête, triés par `(fichier, page, doc_id)`, avec `score=1.0`.
+  - `make_extract(content: str, terms: list[str], width: int = 400) -> tuple[str, list[tuple[int, int]]]` dans `extract.py` : un extrait **recopié tel quel** du contenu, centré sur la première occurrence, avec les positions `(début, fin)` de chaque occurrence de chaque terme dans l'extrait, sans tenir compte de la casse ni des accents.
+  - Schémas :
+    - `SearchRequest` : `query` (2 à 200 caractères, espaces retirés), `offset` (≥ 0, 0 par défaut), `limit` (1 à 50, 50 par défaut) ;
+    - `SearchHit` : `doc_id`, `title`, `classification`, `file`, `page`, `saisine: str | None`, `published_at: str | None`, `extract`, `highlights: list[tuple[int, int]]` ;
+    - `SearchResponse` : `request_id`, `role`, `total`, `offset`, `hits`.
+  - `POST /v1/search` (en-tête `X-API-Key`) : 401 sans clé ; 422 si la requête ne contient aucun mot cherchable.
+  - `log_search_completed(*, request_id, role, total, latency_ms)` : sans le texte de la requête.
+  - `retrieval_eval.py` : `Kind` gagne `"motcle"`. Pour ces questions, on calcule `exhaustivite` et `precision` (spec § 6.4) avec `match_all`, et le tableau Markdown gagne une colonne « Exhaustivité mots-clés ».
 
-Règles de calcul : un passage est « trouvé » si son `source` vaut `f"{file}#page={page}"` pour un couple attendu. Pour `texte` et `tableau` : recall@k = part des questions avec au moins un passage trouvé dans les k premiers ; MRR = moyenne de 1/rang du premier passage trouvé (0 s'il n'y en a pas dans les k premiers). Pour `rbac` : la question est posée avec son `role`, et tout passage trouvé est une fuite (`rbac_leaks += 1`) ; ces questions sont exclues du recall et du MRR. Avant toute mesure, si un `file` attendu n'apparaît dans aucun `source` du corpus → `ValueError` qui nomme la question.
+- [ ] **Étape 1 : Écrire les tests qui échouent** (corpus écrit dans `tmp_path`, `CORPUS_PATH` défini par `monkeypatch`, client `TestClient(create_app())`) :
+  - `test_search_requires_all_terms` : « glyphosate LMR » renvoie la page qui contient les deux termes, et pas celle qui ne contient que « glyphosate ».
+  - `test_search_returns_every_page_not_top_k` : 12 pages contiennent le terme, donc `total == 12`.
+  - `test_search_paginates` : `offset=10, limit=5` donne 2 résultats, avec `total == 12`.
+  - `test_search_orders_by_file_then_page` : la page 9 vient avant la page 10 (tri numérique).
+  - `test_search_never_returns_forbidden_pages` : le rôle `public` ne voit jamais une page `interne`.
+  - `test_search_query_text_not_logged` (Review Focus 2) : aucune ligne de télémétrie capturée ne contient la requête.
+  - `test_search_without_terms_is_422` (« le de la ») et `test_search_requires_api_key` (401).
+  - `test_extract_is_verbatim_and_highlights_accent_insensitive` : `make_extract("Résidus de glyphosate dans le blé", ["residus"])` renvoie `("Résidus de glyphosate dans le blé", [(0, 7)])`.
+  - Dans `tests/test_retrieval_eval.py`, `test_motcle_exhaustivity_and_precision` : 2 pages attendues, dont 1 trouvée, parmi 2 renvoyées, donc `exhaustivite == 0.5` et `precision == 0.5`.
+- [ ] **Étape 2 : Lancer les tests.** Attendu : échec.
+- [ ] **Étape 3 : Implémenter.**
+- [ ] **Étape 4 : Lancer toute la suite et `run_evals.py`.** Attendu : tout passe.
+- [ ] **Étape 5 : Commit** : `feat: exhaustive all-terms search endpoint with verbatim extracts`.
 
-- [ ] **Étape 1 : Écrire les tests qui échouent.** Construire dans `tmp_path` un corpus de 4 lignes (2 fichiers, dont une page `interne`) et 3 questions. Tester :
-  - `test_hit_at_rank_two_gives_mrr_half` : `mrr == 0.5`, `recall_at_k == 1.0` ;
-  - `test_question_not_found_counts_as_miss` : son id est dans `misses` ;
-  - `test_rbac_question_hidden_from_public_has_no_leak` : `rbac_leaks == 0` ;
-  - `test_unknown_expected_file_raises` : `pytest.raises(ValueError, match=<id de la question>)` ;
-  - `test_cli_prints_one_row_per_corpus` : deux `--corpus` donnent deux lignes de tableau, code de sortie 0.
-- [ ] **Étape 2 : Lancer les tests** : `.venv/bin/python -m pytest tests/test_retrieval_eval.py -q`. Attendu : échec (module introuvable).
-- [ ] **Étape 3 : Implémenter `evals/retrieval_eval.py`** dans le style de `evals/run_evals.py` (pydantic, dataclasses gelées, `main(argv) -> int`, code 2 sur `OSError` ou `ValueError`).
+### Task 7 : Fiche d'un avis et PDF, avec contrôle des droits
+
+**Files :** Create : `src/domain/documents.py` · Modify : `src/api/main.py`, `src/api/schemas.py`, `README.md`, `.env.example` · Test : `tests/test_documents.py`
+
+**Interfaces :**
+- Produces :
+  - `DocumentInfo` (pydantic, contrat ci-dessus ; un `file` qui contient `/` ou `\` est refusé).
+  - `DocumentIndex.from_jsonl(path) -> DocumentIndex` (un `file` en double → `ValueError`) ; `DocumentIndex.get(file: str, role: Role) -> DocumentInfo | None`, qui renvoie `None` si le document est inconnu **ou** non autorisé.
+  - `resolve_documents_path() -> Path | None` (`DOCUMENTS_PATH`) et `resolve_pdf_dir() -> Path | None` (`PDF_DIR`).
+  - `GET /v1/documents/{file}` renvoie `DocumentInfo`. `GET /v1/documents/{file}/pdf` renvoie le PDF (`application/pdf`), uniquement si `get()` renvoie un document et si le chemin résolu reste dans `PDF_DIR` et existe. Dans tous les autres cas, y compris si rien n'est configuré, la réponse est **404**.
+  - `/v1/search` remplit `saisine` et `published_at` quand l'index des documents est configuré.
+
+- [ ] **Étape 1 : Écrire les tests qui échouent** :
+  - `test_interne_user_gets_interne_fiche_with_conclusions` (200).
+  - `test_public_user_gets_404_on_interne_fiche_and_pdf`.
+  - `test_unknown_or_traversal_file_is_404` (Review Focus 1) : `nope.pdf` et `..%2F..%2Fdata%2Fusers.json`.
+  - `test_admin_gets_pdf_bytes` : le contenu commence par `%PDF`.
+  - `test_documents_not_configured_is_404`.
+  - `test_search_hit_has_saisine_and_date`.
+  - `test_document_info_rejects_path_in_file`.
+- [ ] **Étape 2 : Lancer les tests.** Attendu : échec.
+- [ ] **Étape 3 : Implémenter.** Documenter `DOCUMENTS_PATH` et `PDF_DIR` dans le README et `.env.example`.
 - [ ] **Étape 4 : Lancer toute la suite.** Attendu : tout passe.
-- [ ] **Étape 5 : Commit** : `feat: add retrieval eval (recall@k, MRR, RBAC leaks)`.
+- [ ] **Étape 5 : Commit** : `feat: document fiche and PDF endpoints with RBAC`.
+
+### Task 8 : Plafond de classification pour le LLM
+
+**Files :** Modify : `src/api/main.py`, `README.md`, `.env.example` · Test : `tests/test_api.py`
+
+**Interfaces :** `resolve_llm_max_classification() -> Role` (`LLM_MAX_CLASSIFICATION`, `admin` par défaut ; une valeur invalide lève `ValueError` au démarrage). Dans `/v1/query`, les résultats au-dessus du plafond sont retirés **avant** la construction du prompt et des sources.
+
+- [ ] **Étape 1 : Écrire les tests qui échouent** :
+  - `test_llm_cap_public_keeps_admin_docs_out_of_prompt` : avec `LLM_MAX_CLASSIFICATION=public`, un utilisateur admin qui pose une question sur un document admin → aucun identifiant `adm-` dans le prompt envoyé, et toutes les sources sont `public`.
+  - `test_invalid_llm_cap_fails_at_startup`.
+- [ ] **Étape 2 : Lancer les tests.** Attendu : échec.
+- [ ] **Étape 3 : Implémenter.** Dans `.env.example`, ajouter le commentaire « pilote client : `LLM_MAX_CLASSIFICATION=public` ».
+- [ ] **Étape 4 : Lancer toute la suite et `run_evals.py`.** Attendu : tout passe, et `test_admin_user_gets_admin_source` passe toujours.
+- [ ] **Étape 5 : Commit** : `feat: cap document classification sent to the LLM`.
+
+### Task 9 : Page `/recherche`
+
+**Files :** Create : `src/api/static/search.html` · Modify : `src/api/main.py` · Test : `tests/test_api.py`
+
+**Interfaces :** `GET /recherche` sert `search.html`. La page appelle `POST /v1/search`, `GET /v1/documents/{file}` et `GET /v1/documents/{file}/pdf` (avec `fetch` et l'en-tête de clé, puis ouverture du PDF à `URL.createObjectURL(blob) + "#page=" + page`). Les résultats sont groupés par avis. L'extrait est affiché avec les termes surlignés à partir de `highlights`, en insérant le texte uniquement par `textContent`, jamais par `innerHTML`. On choisit le rôle comme sur la page de démo. Si rien n'est trouvé : « Aucun résultat pour « … » dans les avis auxquels vous avez accès. »
+
+- [ ] **Étape 1 : Écrire le test qui échoue** : `test_search_page_is_served` : 200, `text/html`, contient `id="q"`, `/v1/search`, `/v1/documents/`, `name="role"` et `Aucun résultat`, et ne contient ni « pertinence » ni `innerHTML`.
+- [ ] **Étape 2 : Lancer le test.** Attendu : échec (404).
+- [ ] **Étape 3 : Implémenter** la page : sobre, en français, la source bien visible à côté de l'extrait.
+- [ ] **Étape 4 : Vérifier dans le navigateur** (aperçu) avec un petit corpus de test, un `documents.jsonl` et un PDF : la recherche à deux termes, le surlignage, le PDF ouvert à la bonne page (sinon, afficher « page N » à côté du lien et le noter), la fiche, et les trois rôles.
+- [ ] **Étape 5 : Lancer toute la suite.** Attendu : tout passe.
+- [ ] **Étape 6 : Commit** : `feat: sober search page for the pilot`.
 
 ---
 
 ## Partie B — pipeline (`/Users/hin.benjamin/doc-ingestion-pipeline`, nouveau dépôt)
 
-Structure :
+Avant la tâche 10 : demander l'accès au dossier. Commandes de test : `uv run pytest -q`, puis `uv run pytest -q -m slow` (Docling).
 
 ```
 doc-ingestion-pipeline/
-  pyproject.toml          # uv ; deps : docling, pypdf, pydantic ; dev : pytest, fpdf2
-  .gitignore              # data/, reports/, .venv/
-  manifest.csv            # file,url,title,published_at,classification
-  README.md               # lancement, licence des données, lien vers la spec
-  src/ingest/
-    contract.py           # Chunk, CorpusRecord, slugify, write_corpus
-    manifest.py           # ManifestEntry, load_manifest
-    fetch.py              # téléchargement + sha256
-    baseline.py           # extraction « avant » (pypdf)
-    docling_chunks.py     # extraction « après » (Docling, cache, pages, tableaux)
-    quality.py            # rapport et seuils
-    cli.py                # python -m ingest …
-    __main__.py
-  eval/questions.jsonl, eval/baseline_outil_existant.csv
-  tests/conftest.py       # fixture : PDF de 2 pages avec un tableau, généré par fpdf2
+  pyproject.toml   .gitignore (data/, reports/, .venv/)   README.md   manifest.csv
+  src/ingest/{contract,manifest,fetch,baseline,docling_chunks,quality,cli,__main__}.py
+  eval/questions.jsonl   eval/baseline_outil_existant.csv
+  tests/conftest.py   # PDF de 2 pages avec un tableau et une section « Conclusions », généré par fpdf2
 ```
 
-Commande de test pour toute la partie B : `uv run pytest -q`. Les tests marqués `slow` (qui chargent les modèles Docling) se lancent avec `uv run pytest -q -m slow`.
-
-### Task 5 : Squelette, contrat et manifeste
+### Task 10 : Squelette, contrats et manifeste
 
 **Files :** Create : `pyproject.toml`, `.gitignore`, `README.md`, `src/ingest/{__init__,__main__,cli,contract,manifest}.py`, `tests/test_contract.py`, `tests/test_manifest.py`
 
 **Interfaces :**
-- Produces (`contract.py`) :
-  - `slugify(filename: str) -> str` : ASCII, minuscules, tirets, sans extension.
-  - `Chunk` (dataclass gelée) : `file: str`, `page: int`, `n: int`, `kind: Literal["text", "table"]`, `doc_title: str`, `section: str`, `content: str`, `classification: str`, `updated_at: str`, plus `last_page: int | None = None` pour un tableau sur plusieurs pages. Propriétés `doc_id` et `source`, méthode `to_record() -> CorpusRecord`.
-  - `CorpusRecord` (pydantic, `extra="forbid"`) : copie exacte des champs et des limites de `Document` du routeur (Global Constraints).
-  - `write_corpus(chunks: list[Chunk], path: Path) -> None` : une ligne JSON par morceau, `ensure_ascii=False`, dans l'ordre reçu.
-- Produces (`manifest.py`) : `ManifestEntry` (pydantic) : `file`, `url`, `title`, `published_at`, `classification`. `load_manifest(path) -> list[ManifestEntry]`.
+- `slugify(filename) -> str` ; `Chunk` (dataclass gelée : `file`, `page`, `n`, `kind: Literal["text", "table"]`, `doc_title`, `section`, `content`, `classification`, `updated_at`, `last_page: int | None = None`, avec les propriétés `doc_id` et `source`, et `to_record() -> CorpusRecord`) ; `CorpusRecord` et `DocumentRecord` (copies exactes des deux contrats) ; `write_jsonl(records, path)`.
+- `ManifestEntry` : `file`, `url`, `title`, `saisine`, `published_at`, `classification`. `load_manifest(path) -> list[ManifestEntry]`.
 
-- [ ] **Étape 1 : Initialiser** : `git init`, `uv init --package --name ingest`, `uv add docling pypdf pydantic`, `uv add --dev pytest fpdf2`. Noter dans le README les versions résolues et le fait que Docling télécharge ses modèles au premier lancement.
-- [ ] **Étape 2 : Écrire les tests qui échouent**
-  - `test_slugify_strips_accents_and_extension` : `slugify("Avis ANSES 2023-SA-0045 Résidus.pdf") == "avis-anses-2023-sa-0045-residus"`.
-  - `test_doc_id_fits_64_chars_with_long_slug` : un nom de fichier de 120 caractères donne `len(chunk.doc_id) <= 64` et un identifiant qui se termine par `-p12-c3`. Le slug est tronqué, et un suffixe de 6 caractères tiré du sha1 du nom de fichier évite les collisions.
-  - `test_source_format` : `chunk.source == "avis.pdf#page=12"`.
-  - `test_title_truncated_to_200` : `len(chunk.to_record().title) <= 200`.
-  - `test_record_rejects_content_over_10000` : `pytest.raises(ValidationError)`.
-  - `test_manifest_rejects_non_https_url`, `test_manifest_rejects_path_in_file` (`../x.pdf` et `a/b.pdf`), `test_manifest_rejects_bad_classification`, `test_manifest_rejects_duplicate_file` : tous `ValueError` avec le numéro de ligne.
-- [ ] **Étape 3 : Lancer les tests.** Attendu : échec (import).
-- [ ] **Étape 4 : Implémenter** `contract.py`, `manifest.py`, puis `cli.py` avec argparse et des sous-commandes vides (`fetch`, `build`), que les tâches suivantes remplissent.
+- [ ] **Étape 1 : Initialiser** : `git init`, `uv init --package --name ingest`, `uv add docling pypdf pydantic`, `uv add --dev pytest fpdf2`. Noter dans le README les versions et le téléchargement des modèles Docling au premier lancement.
+- [ ] **Étape 2 : Écrire les tests qui échouent** :
+  - `slugify("Avis ANSES 2023-SA-0045 Résidus.pdf") == "avis-anses-2023-sa-0045-residus"` ;
+  - avec un nom de 120 caractères, `doc_id` fait 64 caractères au plus et se termine par `-p12-c3` (slug tronqué, plus un suffixe sha1 de 6 caractères) ;
+  - `source == "avis.pdf#page=12"` ; un titre trop long est tronqué à 200 ; un `content` de plus de 10 000 caractères est refusé ; `DocumentRecord` refuse un `file` qui contient `/` ;
+  - le manifeste refuse une URL non `https`, `../x.pdf`, `a/b.pdf`, une classification inconnue et un fichier en double (`ValueError` avec le numéro de ligne).
+- [ ] **Étape 3 : Lancer les tests.** Attendu : échec.
+- [ ] **Étape 4 : Implémenter**, avec `cli.py` et les sous-commandes `fetch` et `build` vides.
 - [ ] **Étape 5 : Lancer les tests.** Attendu : tout passe.
-- [ ] **Étape 6 : Commit** : `feat: project skeleton, corpus contract and manifest`.
+- [ ] **Étape 6 : Commit** : `feat: project skeleton, contracts and manifest`.
 
-### Task 6 : Téléchargement
+### Task 11 : Téléchargement
 
-**Files :** Create : `src/ingest/fetch.py`, `tests/test_fetch.py` ; Modify : `src/ingest/cli.py`, `manifest.csv`
+**Interfaces :** `sha256_file(path) -> str` ; `fetch_all(entries, raw_dir, opener=urllib.request.urlopen) -> dict[str, str]`. Un fichier déjà présent n'est pas re-téléchargé (ce qui permet aussi un dépôt manuel). Écriture dans un fichier temporaire puis renommage. Une réponse qui ne commence pas par `%PDF-` lève `ValueError` et ne laisse aucun fichier. CLI : `python -m ingest fetch --manifest manifest.csv --raw data/raw`.
 
-**Interfaces :**
-- Produces : `sha256_file(path) -> str` ; `fetch_all(entries, raw_dir: Path, opener=urllib.request.urlopen) -> dict[str, str]` (nom de fichier → sha256). Un fichier déjà présent n'est pas re-téléchargé : cela permet aussi un dépôt manuel si le site bloque les robots. Écriture dans un fichier temporaire, puis renommage. On vérifie que la réponse commence par `%PDF-`, sinon `ValueError`.
-- CLI : `python -m ingest fetch --manifest manifest.csv --raw data/raw`.
-
-- [ ] **Étape 1 : Écrire les tests qui échouent** (avec un `opener` factice) : `test_downloads_and_hashes`, `test_existing_file_not_redownloaded` (l'`opener` n'est pas appelé), `test_non_pdf_response_rejected_and_no_file_left`.
+- [ ] **Étape 1 : Écrire les tests qui échouent** (avec un `opener` factice) : `test_downloads_and_hashes`, `test_existing_file_not_redownloaded`, `test_non_pdf_response_rejected_and_no_file_left`.
 - [ ] **Étape 2 : Lancer les tests.** Attendu : échec.
-- [ ] **Étape 3 : Implémenter** `fetch.py` et la sous-commande `fetch`.
+- [ ] **Étape 3 : Implémenter.**
 - [ ] **Étape 4 : Lancer les tests.** Attendu : tout passe.
-- [ ] **Étape 5 : Remplir `manifest.csv`** avec les avis du `cadrage.md` (tâche 0), puis lancer `uv run python -m ingest fetch …`. Attendu : 5 à 10 PDF dans `data/raw/`.
-- [ ] **Étape 6 : Commit** : `feat: fetch PDFs from manifest with sha256`.
+- [ ] **Étape 5 : Remplir `manifest.csv`** avec les 8 avis : 2 `interne`, 1 `admin`, et le numéro de saisine lu sur la première page. Lancer `fetch`. Attendu : 8 PDF dans `data/raw/`.
+- [ ] **Étape 6 : Commit** : `feat: fetch PDFs from manifest`.
 
-### Task 7 : Questions d'évaluation (humain, avant la tâche 8)
+### Task 12 : Questions d'évaluation (humain, avant la tâche 13)
 
-- [ ] **Étape 1 :** Le développeur écrit `eval/questions.jsonl` au format `Question` de la tâche 4 : les questions du client, complétées en lisant les PDF. 20 questions au total, dont au moins 8 `tableau` et au moins 3 `rbac`. Claude peut relire le fichier mais ne le rédige pas, pour ne pas biaiser la mesure.
-- [ ] **Étape 2 : Le client valide la liste** (Claude, dans son rôle).
+- [ ] **Étape 1 :** Le développeur écrit `eval/questions.jsonl` (format de la tâche 4, plus le `kind` `motcle`) : les questions de Claire, complétées en lisant les PDF. 20 au total, dont au moins 5 `motcle` (avec **toutes** les pages qui contiennent le terme, vérifiées avec Ctrl+F dans chaque PDF), 5 `tableau` et 3 `rbac`. Claude relit mais ne rédige pas.
+- [ ] **Étape 2 :** Claire valide la liste (jeu de rôle).
 - [ ] **Étape 3 : Commit** : `data: evaluation questions validated by client`.
 
-### Task 8 : Extraction « avant » et « après »
-
-**Files :** Create : `src/ingest/baseline.py`, `src/ingest/docling_chunks.py`, `tests/conftest.py`, `tests/test_baseline.py`, `tests/test_docling_chunks.py` ; Modify : `src/ingest/cli.py`
+### Task 13 : Extraction « avant » et « après », et fiches
 
 **Interfaces :**
-- Consumes : `Chunk`, `ManifestEntry`, `write_corpus`.
-- Produces :
-  - `baseline_chunks(pdf: Path, entry: ManifestEntry, size: int = 1500) -> list[Chunk]` : texte pypdf page par page, découpé en morceaux de 1 500 caractères au plus à l'intérieur de chaque page, `section=""`, `kind="text"`.
-  - `parse_cached(pdf: Path, cache_dir: Path) -> DoclingDocument` : `DocumentConverter().convert(pdf).document`, mis en cache dans `<cache_dir>/<sha256>.json`, relu avec `DoclingDocument.load_from_json`.
-  - `docling_chunks(doc: DoclingDocument, entry: ManifestEntry, max_tokens: int) -> list[Chunk]`.
-  - Fonctions pures, testées sans Docling :
-    - `split_by_page(items: list[tuple[int, str]]) -> list[tuple[int, str]]` : regroupe les textes consécutifs d'une même page ;
-    - `split_table_markdown(md: str, max_chars: int) -> list[str]` : chaque morceau garde l'en-tête et la ligne de séparation ; une ligne seule plus longue que `max_chars` est tronquée, et elle sera signalée dans le rapport qualité.
-  - CLI : `python -m ingest build --variant baseline|docling --manifest … --raw data/raw --out data/corpus.<variant>.jsonl`. Docling écrit son cache dans `data/parsed/`.
+- `baseline_chunks(pdf, entry, size=1500) -> list[Chunk]` (pypdf, page par page).
+- `parse_cached(pdf, cache_dir) -> DoclingDocument` (cache `<sha256>.json`).
+- `docling_chunks(doc, entry, max_tokens) -> list[Chunk]`, avec les fonctions pures `split_by_page(items) -> list[tuple[int, str]]` et `split_table_markdown(md, max_chars) -> list[str]` (l'en-tête est répété ; une ligne trop longue est tronquée et signalée).
+- `extract_conclusions(doc) -> str` : le texte tel quel de la section dont le titre contient « conclusion » (sans tenir compte de la casse), jusqu'au titre suivant de même niveau ; `""` si la section n'existe pas.
+- CLI : `python -m ingest build --variant baseline|docling --manifest … --raw data/raw --out data/<variant>/`. La commande écrit `corpus.jsonl` et `documents.jsonl` (les conclusions sont vides pour `baseline`).
 
-Algorithme de `docling_chunks` : passer `HybridChunker(max_tokens=max_tokens)` sur le document. Pour chaque morceau produit :
-- s'il contient un `TableItem`, émettre `kind="table"` avec `table.export_to_markdown(doc)` découpé par `split_table_markdown(…, 4000)`. `page` = première page de la provenance, et `last_page` = dernière page si elle diffère ;
-- sinon, si ses `doc_items` couvrent plusieurs pages, re-découper avec `split_by_page` sur les couples `(prov[0].page_no, item.text)` ;
-- `section` = dernier titre de `chunk.meta.headings` ;
-- numérotation `n` à partir de 1 par (fichier, page), dans l'ordre du document.
+Algorithme de `docling_chunks` : `HybridChunker` ; un morceau qui contient un tableau → `kind="table"`, avec `export_to_markdown` puis `split_table_markdown(…, 4000)`, `page` = première page et `last_page` = dernière page ; un morceau de texte qui couvre plusieurs pages est re-découpé avec `split_by_page` ; `section` = dernier titre ; `n` est numéroté à partir de 1 par (fichier, page). Vérifier d'abord l'API de la version de Docling installée.
 
-Vérifier l'API de la version de Docling installée avant d'écrire le code. Si un nom a changé, garder ce comportement et adapter les appels.
-
-- [ ] **Étape 1 : Écrire les tests qui échouent**
-  - `test_split_by_page_never_mixes_pages`.
-  - `test_split_table_repeats_header` : chaque morceau commence par les 2 mêmes lignes.
-  - `test_split_table_never_exceeds_limit_even_with_huge_row` (Review Focus 4) : `all(len(c) <= 4000 …)`.
-  - `test_baseline_chunks_keep_page_and_size` : sur la fixture de 2 pages, chaque morceau fait 1 500 caractères au plus et les pages valent {1, 2}.
-  - `@pytest.mark.slow test_docling_fixture_yields_table_chunk_with_page` : au moins un morceau `kind="table"`, et toutes les pages valent 1 ou 2.
-  - `@pytest.mark.slow test_rebuild_is_identical_and_uses_cache` (Review Focus 2) : deux `build --variant docling` donnent des corpus identiques octet pour octet, et la seconde exécution n'appelle pas `DocumentConverter.convert` (vérifié avec monkeypatch).
-- [ ] **Étape 2 : Lancer les tests** : `uv run pytest -q` puis `uv run pytest -q -m slow`. Attendu : échec.
-- [ ] **Étape 3 : Implémenter** `baseline.py`, `docling_chunks.py` et la sous-commande `build`.
-- [ ] **Étape 4 : Lancer les deux commandes de test.** Attendu : tout passe.
-- [ ] **Étape 5 : Construire les deux corpus réels** (`--variant baseline` puis `--variant docling`). Ouvrir 3 tableaux dans le PDF et comparer avec leurs morceaux. Noter les écarts dans `notes/extraction.md`.
-- [ ] **Étape 6 : Commit** : `feat: baseline (pypdf) and docling extraction with page-safe chunks`.
-
-### Task 9 : Contrôle qualité
-
-**Files :** Create : `src/ingest/quality.py`, `tests/test_quality.py` ; Modify : `src/ingest/cli.py`
-
-**Interfaces :**
-- Consumes : `list[Chunk]`, et par document : pages attendues (`len(PdfReader(pdf).pages)`), durée, erreur éventuelle.
-- Produces : `DocStats` et `QualityReport` (dataclasses), `check(chunks, docs: list[DocStats]) -> QualityReport`, `QualityReport.blocking: list[str]`, `QualityReport.warnings: list[str]`. `build` écrit `reports/ingest-<horodatage>-<variant>.json` et renvoie le code 1 si `blocking` n'est pas vide.
-
-Bloquant : morceau vide ou au-delà de 10 000 caractères ; morceau sans page ; ligne de tableau dont le nombre de colonnes diffère de l'en-tête ; document en échec complet. Non bloquant : tableau sur plusieurs pages, ligne de tableau tronquée, page sans aucun morceau, moins de 200 caractères extraits par page en moyenne. `build` capture l'exception d'un document (PDF corrompu ou chiffré), l'enregistre dans `DocStats.error` et continue avec les suivants.
-
-- [ ] **Étape 1 : Écrire les tests qui échouent** : `test_empty_chunk_is_blocking`, `test_ragged_table_is_blocking`, `test_multi_page_table_is_warning`, `test_page_without_chunk_is_warning`, et `test_corrupt_pdf_recorded_others_processed` (Review Focus 1) : un faux PDF de quelques octets à côté de la fixture donne un rapport avec une erreur sur ce fichier, des morceaux pour la fixture et un code de sortie 1.
+- [ ] **Étape 1 : Écrire les tests qui échouent** :
+  - `test_split_by_page_never_mixes_pages` ;
+  - `test_split_table_repeats_header` ;
+  - `test_split_table_never_exceeds_limit_even_with_huge_row` ;
+  - `test_baseline_chunks_keep_page_and_size` ;
+  - `@slow test_docling_fixture_yields_table_chunk_and_conclusions` ;
+  - `@slow test_rebuild_is_identical_and_uses_cache` (Review Focus 5).
 - [ ] **Étape 2 : Lancer les tests.** Attendu : échec.
-- [ ] **Étape 3 : Implémenter** `quality.py` et le brancher dans `build`.
+- [ ] **Étape 3 : Implémenter.**
+- [ ] **Étape 4 : Lancer les deux commandes de test.** Attendu : tout passe.
+- [ ] **Étape 5 : Construire les deux variantes** sur les 8 PDF. Comparer 3 tableaux et 2 sections « Conclusions » avec le PDF, et noter les écarts dans `notes/extraction.md`.
+- [ ] **Étape 6 : Commit** : `feat: baseline and docling extraction, page-safe chunks, conclusions`.
+
+### Task 14 : Contrôle qualité
+
+**Interfaces :** `DocStats`, `QualityReport`, `check(chunks, docs) -> QualityReport` (avec `blocking` et `warnings`). `build` écrit `reports/ingest-<horodatage>-<variant>.json` et renvoie le code 1 si `blocking` n'est pas vide. Une exception sur un document est enregistrée dans `DocStats.error`, et le traitement continue. Les vérifications sont celles de la spec § 6.5.
+
+- [ ] **Étape 1 : Écrire les tests qui échouent** : `test_empty_chunk_is_blocking`, `test_ragged_table_is_blocking`, `test_multi_page_table_is_warning`, `test_missing_conclusions_is_warning`, et `test_corrupt_pdf_recorded_others_processed` (Review Focus 4).
+- [ ] **Étape 2 : Lancer les tests.** Attendu : échec.
+- [ ] **Étape 3 : Implémenter.**
 - [ ] **Étape 4 : Lancer les tests.** Attendu : tout passe.
-- [ ] **Étape 5 : Relancer `build` sur les vrais PDF.** Le rapport doit être sans erreur bloquante. Sinon, corriger ou documenter l'écart dans `notes/extraction.md`.
-- [ ] **Étape 6 : Commit** : `feat: ingestion quality gate with JSON report`.
+- [ ] **Étape 5 : Relancer `build` sur les vrais PDF.** Attendu : aucune erreur bloquante, sinon corriger ou documenter l'écart.
+- [ ] **Étape 6 : Commit** : `feat: ingestion quality gate`.
 
 ---
 
 ## Partie C — mesurer et présenter
 
-### Task 10 : Brancher, mesurer, comparer
+### Task 15 : Brancher, mesurer, démo
 
-- [ ] **Étape 1 : Contrôle du masquage sur le vrai corpus.** Depuis `rag_fast` :
-
-```bash
-.venv/bin/python -c "import json,sys; from src.core.security import redact_pii; [print(r['doc_id'], m) for r in map(json.loads, open(sys.argv[1])) for m in [redact_pii(r['content'])] if m.count]" ../doc-ingestion-pipeline/data/corpus.docling.jsonl
-```
-
-Attendu : aucune ligne, ou seulement de vraies données personnelles. Chaque faux positif devient un cas du test de la tâche 3, corrigé de la même façon.
-
-- [ ] **Étape 2 : Mesurer la recherche.**
+- [ ] **Étape 1 : Contrôle du masquage** depuis `rag_fast` :
 
 ```bash
-.venv/bin/python evals/retrieval_eval.py --questions ../doc-ingestion-pipeline/eval/questions.jsonl --corpus avant=../doc-ingestion-pipeline/data/corpus.baseline.jsonl --corpus apres=../doc-ingestion-pipeline/data/corpus.docling.jsonl --json-out ../doc-ingestion-pipeline/reports/retrieval-phase1.json
+.venv/bin/python -c "import json,sys; from src.core.security import redact_pii; [print(r['doc_id'], m.text[:120]) for r in map(json.loads, open(sys.argv[1])) for m in [redact_pii(r['content'])] if m.count]" ../doc-ingestion-pipeline/data/docling/corpus.jsonl
 ```
 
-Attendu : un tableau avec recall@5 et MRR, au total, pour `texte` et pour `tableau`, et `rbac_leaks = 0`.
-
-- [ ] **Étape 3 : Mesurer les réponses de bout en bout (humain).** Le développeur pose les 20 questions dans NotebookLM (PDF publics uniquement), puis dans la page de démo du routeur, lancé avec `CORPUS_PATH=…/corpus.docling.jsonl PROMPT_VERSION=v2` et sa clé LLM. Il note le résultat dans `eval/baseline_outil_existant.csv` et `eval/routeur_apres.csv` (`id,bonne_reponse,bonne_page`). Relancer l'étape 2 avec `--manual notebooklm=… --manual routeur=…`.
-- [ ] **Étape 4 : Résultats.** Écrire `RESULTS.md` dans le pipeline : le tableau comparatif, 3 exemples (un gain, un échec, un cas où l'outil existant fait mieux), et ce que ça implique pour la phase 2. Si le pipeline ne fait pas mieux, l'écrire tel quel.
-- [ ] **Étape 5 : Démo au client simulé** (Claude dans son rôle), en s'appuyant sur `RESULTS.md`.
-- [ ] **Étape 6 : Commit** des deux dépôts : `docs: phase 1 results`.
+Attendu : aucune ligne, ou seulement de vraies données personnelles. Chaque faux positif devient un cas de test de la tâche 3, puis il est corrigé.
+- [ ] **Étape 2 : Mesurer.** Lancer `evals/retrieval_eval.py --questions … --corpus avant=…/baseline/corpus.jsonl --corpus apres=…/docling/corpus.jsonl --json-out …`. Attendu : une exhaustivité de 100 % sur les questions `motcle` pour la version « après », et 0 fuite RBAC.
+- [ ] **Étape 3 : Comparaison manuelle.** Les 20 questions dans NotebookLM (avis publics uniquement), puis dans `/recherche` avec `CORPUS_PATH`, `DOCUMENTS_PATH`, `PDF_DIR` et `LLM_MAX_CLASSIFICATION=public`. Le temps est chronométré sur 5 questions. Les CSV sont relancés avec `--manual`.
+- [ ] **Étape 4 :** `RESULTS.md` dans le pipeline : le tableau, 3 exemples (un gain, un échec, un cas où NotebookLM fait mieux) et les conséquences pour la phase 2 (Qdrant oui ou non, chiffres à l'appui).
+- [ ] **Étape 5 : Démo à Claire** (jeu de rôle).
+- [ ] **Étape 6 : Commit** des deux dépôts : `docs: pilot results`.

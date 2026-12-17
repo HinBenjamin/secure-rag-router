@@ -1,183 +1,162 @@
-# Conception : pipeline d'ingestion de documents (brique 2)
+# Conception : recherche documentaire sur avis scientifiques (brique 2)
 
-Date : 2026-12-17 · Statut : approuvé
+Date : 2026-12-17 · Version 2, révisée d'après le cadrage validé (`docs/cadrage.md`) · Statut : à approuver
 
 ## 1. Intention
 
-S'exercer au métier de Forward Deployed Engineer (FDE) sur un cas réaliste : transformer des rapports scientifiques PDF réels, denses en tableaux, en une base de connaissances traçable et interrogeable, branchée sur le routeur existant `secure-rag-router` (ce dépôt).
+S'exercer au métier de Forward Deployed Engineer (FDE) sur un cas réaliste : transformer des avis scientifiques PDF réels, denses en tableaux, en un outil de recherche **exact, exhaustif et vérifiable**, servi par le routeur existant `secure-rag-router` (ce dépôt).
 
 Le projet entraîne les deux moitiés du métier :
-- **la technique** : extraction robuste, découpage, indexation, mesure ;
+- **la technique** : extraction robuste, découpage, recherche, droits d'accès, mesure ;
 - **la relation client** : découverte du besoin, cadrage écrit, démos, gestion d'un changement d'exigence, passation.
 
-Il se déroule comme une mission client en deux phases : une preuve de concept rapide, puis une mise en production.
+**Changement de cap (version 2)** : le cadrage a montré que la cliente cherche surtout des **termes rares** (molécule, numéro CAS, numéro de saisine) et veut **toutes** les pages où ils apparaissent. Le cœur de l'outil devient donc une recherche exacte par mot-clé, **sans LLM**. La réponse rédigée par un LLM devient secondaire et réservée aux avis publics.
 
 ## 2. Simulation client
 
-- **Client fictif** : « Institut Agro-Santé ». Sa cellule de veille réglementaire cherche à la main des valeurs (toxicologie, limites de résidus) dans des avis scientifiques publics. Un premier essai « chatbot sur nos PDF » a donné des réponses fausses et sans source : l'interlocutrice est sceptique.
-- **Données** : de vrais avis publics (ANSES en priorité, en français). Le client est inventé : on n'imite aucun organisme réel.
-- **Rôle de Claude** : jouer la responsable de la veille (experte métier, non technique).
-- **Volontairement absent de ce document** : le brief détaillé, les exigences que le client ne révèle que si on lui pose la question, et le changement d'exigence de la phase 2. Claude les garde pour la simulation.
-
-Rituels :
-1. **Réunion de lancement** : le développeur interroge le client, puis envoie un cadrage écrit (périmètre, critères de réussite). Le cadrage doit trancher **« construire ou utiliser un outil existant ? »**. Un pipeline sur mesure ne se justifie que si le client a au moins un de ces besoins : documents confidentiels, droits différents selon les utilisateurs, milliers de documents ou mises à jour fréquentes, intégration par API, audit de la provenance des chiffres. Sinon, la bonne recommandation est un outil existant (par exemple NotebookLM). Le cadrage validé complète ce document pour la suite.
-2. **Démo de fin de phase 1** : le client pose des questions pièges (une valeur dans un tableau, la page exacte de la source).
-3. **Changement d'exigence** pendant la phase 2, non annoncé.
-4. **Démo finale et passation** : un document qui permet à un autre ingénieur de relancer et maintenir le pipeline seul.
+- **Client fictif** : « Institut Agro-Santé », cellule de veille réglementaire (Claire Morel et 3 chargés de veille). Les données sont de vrais avis publics de l'ANSES. Le client est inventé : on n'imite aucun organisme réel.
+- **Rôle de Claude** : jouer Claire (experte métier, non technique).
+- **Volontairement absent de ce document** : le changement d'exigence de la phase 2. Claude le garde pour la simulation.
+- **Rituels** : réunion de lancement et cadrage (faits, cadrage validé le 2026-12-17) ; démo de fin de phase 1 ; changement d'exigence en phase 2 ; démo finale et passation.
 
 ## 3. Objectifs, non-objectifs, anti-objectifs
 
-**Objectifs**
-- Chaque réponse du routeur cite son document **et sa page**.
-- Prouver l'amélioration par des chiffres : recall@5 et MRR, version « avant » contre version « après », avec un résultat séparé pour les questions dont la réponse est dans un tableau.
-- Une ingestion reproductible et relançable sans doublons.
-- Un contrôle qualité automatique à chaque exécution.
+**Objectifs** (repris des critères de succès du cadrage)
+- **Exhaustivité** : pour un terme rare, 100 % des pages qui le contiennent sont trouvées. Avec plusieurs termes, seules les pages qui les contiennent **tous** sont renvoyées.
+- Chaque résultat montre l'avis, son numéro de saisine, sa date, la page et l'extrait **recopié tel quel**, avec le terme surligné.
+- Un clic ouvre le PDF à la bonne page, en respectant les droits.
+- Pour une question sur une valeur, la bonne page figure parmi les résultats dans au moins 9 cas sur 10.
+- Prouver tout cela par des chiffres, en comparant la version « avant » (pypdf), la version « après » (Docling) et NotebookLM.
 
 **Non-objectifs**
-- Une interface utilisateur nouvelle (l'API et la page statique du routeur suffisent).
-- L'OCR de documents scannés (on choisit des PDF qui contiennent déjà du texte).
-- Un déploiement cloud, ou le multi-client.
-- L'évaluation de la qualité des réponses générées par le LLM au-delà de ce que font déjà les évaluations du routeur.
+- Les résumés générés par un LLM, les auteurs des avis, le lien avec un « projet en cours ».
+- L'OCR, l'ajout automatique des nouveaux avis, l'ouverture aux conseillers terrain, le serveur définitif.
 
 **Anti-objectifs** (un échec même si tout « marche »)
-- Un beau pipeline sans aucun chiffre qui prouve son utilité.
-- Une réponse sans citation de page, ou une citation qui pointe vers la mauvaise page.
-- Un morceau `admin` ou `interne` visible par le rôle `public` (régression RBAC).
-- Réécrire ce que Docling fait déjà (analyse de la mise en page, découpage par structure).
-- Des PDF commités dans un dépôt.
+- Une réponse fausse donnée avec assurance.
+- Un document montré à un rôle qui n'y a pas droit, **y compris par sa fiche ou son PDF**.
+- **Un passage `interne` ou `admin` envoyé à un service externe** (LLM ou autre).
+- Le texte des requêtes dans les journaux.
+- Une page de résultats avec du jargon technique (« score de pertinence »).
+- Réécrire ce que Docling fait déjà. Des PDF commités dans un dépôt.
 
 ## 4. Contraintes
 
-- Tout tourne en local sur un Mac. Qdrant tourne dans Docker.
-- Le corpus est en français : le modèle d'embeddings doit être multilingue et tourner en local.
-- Aucune clé LLM payante n'est requise pour l'ingestion ni pour l'évaluation de la recherche.
-- Docling est lent sur CPU : sa sortie est mise en cache pour ne jamais re-parser un PDF inchangé.
-- Le routeur reste utilisable sans les dépendances lourdes : sa CI et sa démo actuelles ne doivent pas casser.
-- Les PDF ne sont pas versionnés. Un manifeste donne leurs URL et un script les télécharge. La licence de réutilisation est vérifiée et notée dans le README.
-- Volume : 5 à 10 PDF en phase 1, 30 à 50 PDF (500 à 1 000 pages) en phase 2.
+- **Pilote sur un poste de l'institut** (exigence de la DSI) : aucun appel externe dès qu'un document interne est concerné.
+- Le routeur reste sans dépendance lourde : sa CI et sa démo Atlas Labs ne doivent pas casser.
+- Aucune clé LLM n'est requise pour la recherche, l'ingestion ou l'évaluation.
+- Docling est lent sur CPU : sa sortie est mise en cache (`data/parsed/<sha256>.json`).
+- Les PDF ne sont pas versionnés. Le manifeste donne leurs URL. La licence de réutilisation est notée dans le README.
+- Volume du pilote : 8 avis ANSES sur les résidus de pesticides (2019 et après). 2 sont classés `interne` et 1 `admin`, par simulation.
 
 ## 5. Approches considérées
 
+### 5.1 Organisation du code (inchangée)
+
 | | Approche | Pour | Contre |
 |---|---|---|---|
-| **A (choisie)** | Dépôt séparé `doc-ingestion-pipeline` qui produit le corpus (puis remplit Qdrant) ; le routeur ne fait que lire | Fidèle à une vraie mission (traitement par lots, propre au client, livré à part) ; PyTorch/Docling hors de l'image du routeur ; le routeur valide déjà le corpus au chargement | Le format est décrit à deux endroits : un test de contrat est nécessaire en phase 2 |
-| B | Module `src/ingestion/` dans le routeur | Un seul dépôt, un seul modèle `Document` | Dépendances lourdes dans le routeur ; service et traitement par lots mélangés |
-| C | Dossier `ingestion/` séparé dans le même dépôt | Modèle partagé, dépendances séparées | Couplage par import ; organisation moins courante, plus longue à expliquer |
+| **A (choisie)** | Dépôt séparé `doc-ingestion-pipeline` qui produit les fichiers ; le routeur ne fait que les lire | Fidèle à une vraie mission ; PyTorch/Docling hors du routeur ; le routeur valide le corpus au chargement | Le format est décrit à deux endroits |
+| B | Module dans le routeur | Un seul dépôt | Dépendances lourdes dans le routeur |
+| C | Dossier séparé dans le même dépôt | Modèle partagé | Couplage par import |
 
-A a été choisie par le développeur, pour sa fidélité à une vraie mission.
+### 5.2 Moteur de recherche (nouveau)
+
+| | Approche | Pour | Contre |
+|---|---|---|---|
+| **A (choisie)** | **Index existant du routeur (BM25 en mémoire), avec une recherche « tous les termes » qui renvoie toutes les pages** | Exact et exhaustif par construction ; aucune dépendance ; réutilise l'index et le filtrage par rôle existants | Pas de recherche par le sens (synonymes) |
+| B | Recherche hybride avec Qdrant (prévue en phase 2 dans la version 1) | Trouve les reformulations | Faible sur les termes rares ; ajoute un service et des dépendances ; ne garantit pas l'exhaustivité |
+| C | SQLite FTS5 | Standard, persistant | Un deuxième index à maintenir à côté de celui du routeur, pour un gain nul à cette échelle |
+
+A, parce que la cliente cherche des termes rares et exige l'exhaustivité. **Qdrant sort du périmètre** : il ne revient que si les mesures montrent des questions que la recherche exacte rate.
 
 ## 6. Architecture
 
 ### 6.1 Dépôt `doc-ingestion-pipeline` (nouveau, à côté de `rag_fast`)
 
-Étapes indépendantes, chacune relançable seule :
+1. **Manifeste** `manifest.csv` : `file`, `url`, `title`, `saisine`, `published_at`, `classification`.
+2. **Téléchargement** dans `data/raw/`, avec un sha256 par fichier.
+3. **Extraction** : Docling, avec la sortie mise en cache.
+4. **Découpage** : `HybridChunker` de Docling. **Un morceau de texte ne franchit jamais une limite de page.** Un tableau trop grand est découpé par groupes de lignes, avec l'en-tête répété. Un tableau sur plusieurs pages cite sa première page et est signalé.
+5. **Export** de deux fichiers :
+   - `corpus.jsonl`, un morceau par ligne, au contrat inchangé (§ 6.3) ;
+   - **`documents.jsonl`**, un avis par ligne (§ 6.3) : métadonnées et section « Conclusions et recommandations » **extraite telle quelle**, sans résumé.
+6. **Contrôle qualité** : un rapport JSON, et un code de sortie non nul si une vérification bloquante échoue.
 
-1. **Téléchargement** : lit `manifest.csv` (`file`, `url`, `title`, `published_at`, `classification`), télécharge dans `data/raw/` et calcule un sha256 par fichier.
-2. **Extraction** : Docling convertit chaque PDF. La sortie native (JSON `DoclingDocument`) est mise en cache dans `data/parsed/<sha256>.json`. Si le hash est inchangé, on ne re-parse pas.
-3. **Découpage** : `HybridChunker` de Docling (structure du document, limite de tokens, provenance de la page). **Un morceau de texte ne franchit jamais une limite de page**, pour que la page citée soit toujours la bonne *(choix de Claude)*. Traitement spécial des tableaux :
-   - un tableau qui tient dans la limite forme un seul morceau ;
-   - un tableau trop grand est découpé par groupes de lignes, avec l'en-tête répété dans chaque morceau ;
-   - un tableau sur plusieurs pages est repéré : il est fusionné, ou à défaut signalé dans le rapport qualité.
-4. **Export** : écrit un `corpus.jsonl` au format exact du routeur (§ 6.3).
-5. **Contrôle qualité** : écrit `reports/ingest-<horodatage>.json` et renvoie un code de sortie non nul si un seuil est dépassé (§ 6.5).
-6. **Indexation (phase 2)** : vecteurs denses et creux dans Qdrant (recherche hybride). Mise à jour par identifiant de morceau ; les morceaux d'un document modifié ou retiré sont supprimés.
-
-**Version « avant »** (phase 1, pour la comparaison) : `pypdf` et un découpage fixe (environ 1 500 caractères), exportés au même format. Elle doit rester exécutable jusqu'à la fin du projet.
-
-**Identifiants déterministes** : `doc_id` = `<slug-du-fichier>-p<page>-c<n°>`, 64 caractères au plus. La même entrée donne toujours les mêmes identifiants.
+**Version « avant »** : pypdf et un découpage fixe d'environ 1 500 caractères, au même format, pour la comparaison.
 
 ### 6.2 Changements dans le routeur (`rag_fast`)
 
-Phase 1 :
-- Variable d'environnement `CORPUS_PATH`. Sans elle, le routeur utilise toujours `data/corpus.jsonl` (démo Atlas Labs, inchangée).
-- Ajout du champ `source` à la réponse de l'API (`Source` dans `src/api/schemas.py`, rempli dans `src/api/main.py`), pour exposer `fichier.pdf#page=N`. Les tests de l'API sont mis à jour.
-- Nouveau script `evals/retrieval_eval.py` (§ 6.4). Il vit dans le routeur parce qu'il mesure la recherche que le routeur sert vraiment.
-- Prompt système choisi par variable d'environnement (`PROMPT_VERSION`, `v1` par défaut). Un `v2_system.txt` neutre, sans la marque Atlas Labs, garde les citations `[doc_id]`. Comme le `doc_id` contient la page (`-p12-`), la réponse elle-même cite la page *(choix de Claude)*. Le test qui vérifie le texte du prompt est adapté.
-- La page statique (`src/api/static/index.html`) affiche `source` sous forme de lien.
-- **Masquage des données personnelles** *(choix de Claude, non contesté)* : on resserre les règles de `redact_pii` (cartes, téléphones, adresses IP) pour qu'elles n'attrapent plus les valeurs chiffrées des tableaux ni les numéros de section (« 3.2.1.4 »). Des tests de non-régression utilisent de vraies lignes de tableaux ANSES, et les tests existants sur les données personnelles doivent toujours passer. Pas d'interrupteur pour désactiver le masquage.
+Déjà livrés (tâches 1 à 4) : `CORPUS_PATH`, le champ `source` dans `/v1/query`, le prompt `v2` (`PROMPT_VERSION`), le masquage resserré, `evals/retrieval_eval.py`.
 
-Phase 2 :
-- `QdrantRetriever` avec exactement la même méthode `search(query, role, top_k) -> list[RetrievedPassage]`. Le filtre par rôle devient un filtre Qdrant sur `classification`.
-- Le routeur doit transformer la question en vecteurs avec le même modèle que le pipeline. Pour éviter PyTorch, **les deux dépôts utilisent FastEmbed** (modèles ONNX, légers) : un modèle dense multilingue et le modèle creux BM25 de Qdrant *(choix de Claude)*. `qdrant-client[fastembed]` est une dépendance optionnelle du routeur.
-- Choix par variable d'environnement (`RETRIEVER=bm25|qdrant`), avec BM25 par défaut : la CI et la démo restent sans dépendance lourde. `RETRIEVER=qdrant` doit fonctionner en local. Dans l'image Docker, ce n'est pas exigé.
-- Test de contrat : un petit `corpus.sample.jsonl` produit par le pipeline et validé par le modèle `Document` du routeur.
+À faire :
+- **Découpage en mots** (`_tokenize`) : un terme composé (`2,4-D`, `94-75-7`, `0,05`) devient un seul mot. À l'indexation, ses parties (2 caractères au moins) sont aussi indexées, pour que « fongique » trouve « anti-fongique ».
+- **Recherche exacte** : `POST /v1/search`, avec la requête dans le corps et jamais dans l'URL, pour qu'elle n'apparaisse pas dans les journaux d'accès.
+  - Elle renvoie **toutes** les pages autorisées qui contiennent tous les termes, triées par fichier puis par page, et paginées (50 par page, avec le total).
+  - Chaque résultat contient : l'avis, le numéro de saisine, la date, la page, un extrait recopié tel quel autour du premier terme trouvé, et la position des termes à surligner.
+  - La télémétrie enregistre le nombre de résultats et la latence, jamais la requête.
+- **Fiche d'un avis** : `GET /v1/documents/{file}` renvoie les métadonnées et les conclusions lues dans `documents.jsonl` (`DOCUMENTS_PATH`).
+- **PDF** : `GET /v1/documents/{file}/pdf` sert le fichier depuis `PDF_DIR`. Le nom doit figurer exactement dans `documents.jsonl`, sans aucun chemin.
+  - Un document non autorisé, ou inconnu, renvoie **404** dans les deux cas, pour ne pas révéler son existence.
+  - Le navigateur récupère le PDF avec la clé d'API, puis l'ouvre à `#page=N`.
+- **Garde-fou LLM** : `LLM_MAX_CLASSIFICATION` (`public`, `interne` ou `admin`). `/v1/query` retire du prompt et des sources tout passage au-dessus de ce niveau. Par défaut `admin`, pour que la démo Atlas Labs ne change pas. Pour le pilote, `public`, ou pas de clé LLM du tout.
+- **Page de recherche** `/recherche` : sobre, en français, sans jargon.
+  - Un champ de recherche et le choix du rôle (simulation de comptes).
+  - Les résultats groupés par avis, l'extrait avec les termes surlignés, la page avec un lien vers le PDF, et un lien vers la fiche.
+  - Si rien n'est trouvé : « Aucun résultat pour « … » dans les avis auxquels vous avez accès. »
 
-### 6.3 Contrat du corpus (phase 1)
+### 6.3 Contrats des fichiers
 
-Une ligne par morceau, validée par `Document` (`src/domain/retriever.py`, `extra="forbid"`) :
+**`corpus.jsonl`** (inchangé, validé par `Document` du routeur, `extra="forbid"`) :
 
 | Champ | Contenu | Limite |
 |---|---|---|
 | `doc_id` | `<slug>-p<page>-c<n>` | 64 caractères |
-| `title` | titre du document, puis « — », puis titre de la section | 200 caractères (tronqué) |
+| `title` | titre de l'avis — titre de la section | 200 caractères |
 | `classification` | lu dans le manifeste | `public`, `interne` ou `admin` |
 | `content` | texte du morceau (tableau en Markdown) | 10 000 caractères |
 | `source` | `<fichier>.pdf#page=<N>` | 200 caractères |
 | `updated_at` | `published_at` du manifeste | 20 caractères |
 
-Seul un tableau fusionné sur plusieurs pages peut couvrir plusieurs pages : il cite sa première page.
+**`documents.jsonl`** (nouveau, validé par `DocumentInfo` dans le routeur, `extra="forbid"`) : `file` (200 caractères au plus, sans `/` ni `\`), `title`, `saisine` (40 au plus), `published_at`, `classification`, `conclusions` (20 000 au plus ; peut être vide, dans ce cas un avertissement est émis à l'ingestion).
 
-### 6.4 Évaluation de la recherche
+Le numéro de saisine et la date d'un résultat de recherche viennent de `documents.jsonl`, joint par nom de fichier. Le contrat du corpus ne change donc pas.
 
-- Les questions vivent dans le dépôt du pipeline (ce sont des données client) : `eval/questions.jsonl`, avec `id`, `question`, `role`, `expected` (liste de `{file, page}`) et `kind` (`texte` ou `tableau`).
-- **La bonne réponse est définie par un fichier et une page, pas par un `doc_id`**, car les identifiants de morceaux changent d'un découpage à l'autre. Un résultat compte comme trouvé si son `source` correspond à un couple attendu. Pour une valeur dans un tableau sur plusieurs pages, la page attendue est la première page du tableau.
-- **Qui écrit les questions, et quand** *(choix de Claude)* : à la réunion de lancement, le client fournit une dizaine de « vraies » questions. Le développeur complète en lisant les PDF, **avant de construire le découpage**, pour ne pas biaiser la comparaison. Le client valide la liste. Le classement `interne` ou `admin` des documents dans le manifeste vient aussi du client, pendant la réunion de lancement.
-- Mesures : recall@5 et MRR, au total et par `kind`, pour chaque corpus (« avant » et « après »), puis pour chaque moteur de recherche (BM25, puis Qdrant hybride).
-- **Comparaison aux solutions simples**, sur les mêmes questions :
-  - *la recherche plein texte* : c'est la version « avant » (`pypdf` + BM25), déjà mesurée ;
-  - *un outil existant* : les PDF publics chargés dans NotebookLM. Pour chaque question, on note à la main si la réponse est juste et si la page citée est la bonne, dans `eval/baseline_outil_existant.csv`. Seulement en phase 1, et seulement avec des documents publics.
-  - Le tableau final compare toutes les approches avec le même critère : bonne réponse et bonne page. Si le pipeline ne fait pas mieux qu'un outil existant, c'est un résultat, et on le présente comme tel.
-- Commande : `python evals/retrieval_eval.py --corpus <chemin> --questions <chemin>`, qui produit un tableau Markdown et un JSON.
-- Taille : 20 questions en phase 1, dont au moins 8 de type `tableau` ; 50 en phase 2. Au moins 3 questions vérifient le RBAC (une réponse qui n'existe que dans un document `interne`, posée par le rôle `public`).
+### 6.4 Évaluation
+
+- Questions dans `eval/questions.jsonl` (dépôt du pipeline). Le `kind` vaut `texte`, `tableau`, `rbac` ou **`motcle`**.
+- Pour `motcle`, `expected` liste **toutes** les pages qui contiennent le ou les termes. On mesure :
+  - l'**exhaustivité** = pages attendues trouvées / pages attendues (objectif : 100 %) ;
+  - la **précision** = pages attendues trouvées / pages renvoyées.
+- `texte` et `tableau` : recall@5 et MRR (déjà livrés), plus la même mesure avec la recherche exacte.
+- `rbac` : 0 fuite, à la fois dans la recherche, dans la fiche et dans le PDF.
+- Comparaison : version « avant », version « après » et NotebookLM (notes manuelles sur les avis publics).
+- Taille : 20 questions, dont au moins 5 `motcle`, 5 `tableau` et 3 `rbac`, écrites avant le découpage Docling.
 
 ### 6.5 Contrôle qualité de l'ingestion
 
-Le rapport JSON contient, par document puis au total : les pages attendues (lues dans le PDF) et les pages extraites, le nombre de morceaux, le nombre de tableaux, la durée et les erreurs.
-
-Vérifications bloquantes :
-- aucun morceau vide ni aucun morceau au-delà de 10 000 caractères ;
-- chaque morceau a une page ;
-- toutes les lignes d'un tableau ont le même nombre de colonnes que son en-tête ;
-- aucun document en échec complet.
-
-Signalements non bloquants : tableaux sur plusieurs pages, pages sans texte, documents dont l'extraction est anormalement courte.
+Bloquant : morceau vide ou au-delà de 10 000 caractères, morceau sans page, ligne de tableau dont le nombre de colonnes diffère de l'en-tête, document en échec complet.
+Non bloquant : tableau sur plusieurs pages, page sans morceau, extraction anormalement courte, conclusions introuvables.
 
 ## 7. Phases et critères de fin
 
-**Phase 1 — preuve de concept (un week-end)**
-- Réunion de lancement et cadrage écrit envoyé.
-- 5 à 10 PDF, versions « avant » et « après », rapport qualité.
-- `CORPUS_PATH` et le champ `source` dans le routeur ; le routeur répond sur le nouveau corpus.
-- 20 questions et un tableau comparatif des chiffres.
-- Démo au client.
+**Phase 1, pilote** : 8 avis ; la recherche exacte, les fiches et les PDF avec droits ; la page `/recherche` ; les 20 questions et le tableau comparatif ; la démo à Claire.
 
-**Phase 2 — mise en production (deux à trois semaines)**
-- 30 à 50 PDF, ingestion idempotente : une seconde exécution ne change rien et ne re-parse rien.
-- Qdrant hybride, `QdrantRetriever`, test de contrat.
-- 50 questions, comparaison BM25 contre hybride.
-- Le changement d'exigence du client est traité.
-- Démo finale et document de passation.
+**Phase 2, mise en production** : 30 à 50 avis, ingestion idempotente, le changement d'exigence, la passation. Qdrant **seulement** si les mesures de la phase 1 le justifient.
 
 ## 8. Répartition du travail
 
-*(Choix de Claude, le développeur ayant dit « lance-toi »)* : Claude écrit le code, étape par étape. Le développeur dirige, relit chaque étape et mène la relation client. Il peut reprendre n'importe quelle étape à la main, de préférence le découpage, l'évaluation ou le contrôle qualité.
+Claude écrit le code. Le développeur dirige, relit et mène la relation client. Les questions d'évaluation sont écrites par le développeur, pas par Claude.
 
-## 8 bis. Choix techniques
+## 9. Choix techniques
 
-- Python 3.11+, `uv`, pydantic, pytest : les mêmes conventions que le routeur.
-- Docling pour l'extraction et le découpage ; `pypdf` uniquement pour la version « avant ».
-- Qdrant en local via Docker Compose, dans le dépôt du pipeline.
-- Corpus d'avis ANSES (format régulier, beaucoup de tableaux, en français).
+Python 3.12, `uv`, pydantic, pytest. Docling (et pypdf pour la version « avant ») uniquement dans le pipeline. Aucune nouvelle dépendance dans le routeur.
 
-## 9. Risques connus
+## 10. Risques connus
 
-- La liste de mots sensibles du routeur contient « regle » et « admin » : la plupart des questions réglementaires partiront vers le grand modèle. Cela coûte plus cher mais ne casse rien. À mesurer, et à discuter avec le client si c'est un problème.
-- Le découpage en mots du BM25 sépare « 0,05 » en deux : les recherches sur des valeurs chiffrées marchent mal en BM25. C'est un argument attendu en faveur de la recherche hybride ; à montrer dans les chiffres.
+- La liste de mots sensibles du routeur (« regle », « admin », « plan »…) envoie les questions agronomiques vers le grand modèle (audit, constat n° 2). Ça ne concerne que `/v1/query`, qui devient secondaire.
+- **L'ouverture à la bonne page** (`#page=N`) sur un PDF chargé depuis le navigateur n'est pas garantie par tous les lecteurs PDF. À vérifier dans Chrome et dans Edge. À défaut, on affiche « page N » à côté du lien.
+- Indexer les parties des termes composés allonge un peu les documents dans BM25 : les évaluations existantes doivent rester vertes.
 
-## 10. Laissé au développeur
+## 11. Laissé au développeur
 
-- La limite de tokens des morceaux et le seuil de découpage des tableaux.
-- Le modèle d'embeddings dense (multilingue, disponible dans FastEmbed).
-- La configuration de Qdrant (nom de collection, méthode de fusion des résultats).
-- La forme de la ligne de commande du pipeline et l'organisation interne des modules.
-- Le choix précis des PDF, en respectant le volume et le cadrage client.
+La largeur de l'extrait, la limite de tokens des morceaux, la façon de repérer la section « Conclusions », la forme de la ligne de commande du pipeline, et le choix précis des 8 avis.
