@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from time import perf_counter
 from uuid import uuid4
@@ -28,7 +29,14 @@ from src.core.router import (
     load_system_prompt,
     resolve_prompt_version,
 )
-from src.core.security import Identity, PIIType, Role, get_identity, redact_pii
+from src.core.security import (
+    Identity,
+    PIIType,
+    Role,
+    can_access,
+    get_identity,
+    redact_pii,
+)
 from src.core.telemetry import (
     log_query_completed,
     log_query_failed,
@@ -45,6 +53,15 @@ from src.domain.retriever import Retriever, resolve_corpus_path, split_source
 
 APP_VERSION = "0.3.0"
 INDEX_HTML = Path(__file__).resolve().parent / "static" / "index.html"
+
+
+def resolve_llm_max_classification() -> Role:
+    """Highest document classification that may be sent to the LLM."""
+    value = (os.getenv("LLM_MAX_CLASSIFICATION") or "").strip() or Role.ADMIN.value
+    try:
+        return Role(value)
+    except ValueError:
+        raise ValueError(f"invalid LLM_MAX_CLASSIFICATION: {value!r}") from None
 
 
 def _elapsed_ms(started: float) -> float:
@@ -67,6 +84,7 @@ def create_app(
         system_prompt=load_system_prompt(prompt_version),
         prompt_version=prompt_version,
     )
+    llm_max_classification = resolve_llm_max_classification()
     retriever = Retriever.from_jsonl(resolve_corpus_path())
     documents_path = resolve_documents_path()
     documents = (
@@ -172,7 +190,13 @@ def create_app(
         started = perf_counter()
 
         redacted_question = redact_pii(payload.question)
-        hits = retriever.search(redacted_question.text, identity.role, payload.top_k)
+        # Passages above the LLM cap are never retrieved for the prompt.
+        llm_role = (
+            identity.role
+            if can_access(llm_max_classification, identity.role)
+            else llm_max_classification
+        )
+        hits = retriever.search(redacted_question.text, llm_role, payload.top_k)
         redaction_count = redacted_question.count
         redacted_types = set(redacted_question.types)
 

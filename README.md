@@ -59,6 +59,7 @@ Le client appelle une API OpenAI-compatible : `POST {LLM_BASE_URL}/chat/completi
 | `PROMPT_VERSION` | `v1` | Prompt système chargé depuis `src/prompts/<version>_system.txt` (`v2` : neutre, sans la marque Atlas Labs). |
 | `DOCUMENTS_PATH` | aucun | Fiches des avis (`documents.jsonl` : saisine, date, conclusions). Sans elle, `/v1/documents/...` répond 404. |
 | `PDF_DIR` | aucun | Dossier des PDF servis par `/v1/documents/{file}/pdf`, après contrôle des droits. |
+| `LLM_MAX_CLASSIFICATION` | `admin` | Classification la plus haute envoyée au LLM (`public`, `interne`, `admin`). Pilote client : `public`. |
 | `CORPUS_PATH` | `data/corpus.jsonl` | Corpus JSONL chargé au démarrage (une ligne par passage, validée au chargement). |
 
 Les prix par défaut sont indicatifs et doivent être alignés sur la grille tarifaire réelle du fournisseur.

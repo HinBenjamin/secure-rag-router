@@ -499,6 +499,25 @@ def test_admin_user_gets_admin_source() -> None:
     assert sources[0]["score"] == 1.0
 
 
+def test_llm_cap_public_keeps_admin_docs_out_of_prompt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("LLM_MAX_CLASSIFICATION", "public")
+    scoped_client, fake = _make_client()
+    response = _query(scoped_client, "Grille salariale 2026", ADMIN_HEADERS)
+    assert response.status_code == 200
+    assert "adm-" not in fake.calls[0][2]
+    assert all(
+        source["classification"] == "public" for source in response.json()["sources"]
+    )
+
+
+def test_invalid_llm_cap_fails_at_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LLM_MAX_CLASSIFICATION", "secret")
+    with pytest.raises(ValueError, match="LLM_MAX_CLASSIFICATION"):
+        create_app(gateway=FakeGateway(), settings=TEST_SETTINGS)
+
+
 def test_retriever_rbac_is_applied_before_scoring() -> None:
     scoped_client, _ = _make_client()
     question = "clé de déploiement infrastructure"
