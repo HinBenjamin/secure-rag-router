@@ -15,7 +15,6 @@ from src.api.schemas import (
     UsageInfo,
 )
 from src.core.router import (
-    PROMPT_VERSION,
     ModelAPIError,
     ModelGateway,
     ModelNotConfiguredError,
@@ -24,6 +23,7 @@ from src.core.router import (
     RouterSettings,
     build_gateway,
     load_system_prompt,
+    resolve_prompt_version,
 )
 from src.core.security import Identity, PIIType, get_identity, redact_pii
 from src.core.telemetry import log_query_completed, log_query_failed
@@ -45,12 +45,13 @@ def create_app(
     resolved_gateway = (
         gateway if gateway is not None else build_gateway(resolved_settings)
     )
+    prompt_version = resolve_prompt_version()
     router = Router(
         gateway=resolved_gateway,
         small=resolved_settings.small,
         large=resolved_settings.large,
-        system_prompt=load_system_prompt(),
-        prompt_version=PROMPT_VERSION,
+        system_prompt=load_system_prompt(prompt_version),
+        prompt_version=prompt_version,
     )
     retriever = Retriever.from_jsonl(resolve_corpus_path())
 

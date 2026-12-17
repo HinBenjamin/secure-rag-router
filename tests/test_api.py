@@ -564,6 +564,25 @@ def test_system_prompt_v1_contains_guardrails() -> None:
         load_system_prompt("../v1")
 
 
+def test_system_prompt_v2_is_neutral_and_keeps_guardrails() -> None:
+    prompt = load_system_prompt("v2")
+    assert "atlas" not in prompt.lower()
+    assert "ignore" in prompt.lower()
+    assert "[REDACTED_" in prompt
+    assert "doc_id" not in prompt.lower()
+    assert "page" in prompt.lower()
+
+
+def test_prompt_version_env_selects_v2(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PROMPT_VERSION", "v2")
+    scoped_client, fake = _make_client()
+    body = _query(
+        scoped_client, "Quels sont les horaires d'accueil ?", PUBLIC_HEADERS
+    ).json()
+    assert body["routing"]["prompt_version"] == "v2"
+    assert fake.calls[0][1] == load_system_prompt("v2")
+
+
 def test_router_settings_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LLM_API_KEY", "env-key")
     monkeypatch.setenv("LLM_BASE_URL", "https://llm.example/v1/")

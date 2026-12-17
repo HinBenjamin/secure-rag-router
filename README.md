@@ -56,6 +56,7 @@ Le client appelle une API OpenAI-compatible : `POST {LLM_BASE_URL}/chat/completi
 | `LLM_LARGE_INPUT_USD_PER_MTOK` | `2.00` | Prix d'entrée du grand modèle, en USD par million de tokens. |
 | `LLM_LARGE_OUTPUT_USD_PER_MTOK` | `8.00` | Prix de sortie du grand modèle, en USD par million de tokens. |
 | `LLM_TIMEOUT_SECONDS` | `20.0` | Délai maximal d'un appel modèle. |
+| `PROMPT_VERSION` | `v1` | Prompt système chargé depuis `src/prompts/<version>_system.txt` (`v2` : neutre, sans la marque Atlas Labs). |
 | `CORPUS_PATH` | `data/corpus.jsonl` | Corpus JSONL chargé au démarrage (une ligne par passage, validée au chargement). |
 
 Les prix par défaut sont indicatifs et doivent être alignés sur la grille tarifaire réelle du fournisseur.

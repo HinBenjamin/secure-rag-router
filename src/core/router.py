@@ -74,6 +74,10 @@ def _fold(text: str) -> str:
     return "".join(char for char in lowered if not unicodedata.combining(char))
 
 
+def resolve_prompt_version() -> str:
+    return (os.getenv("PROMPT_VERSION") or "").strip() or PROMPT_VERSION
+
+
 def load_system_prompt(version: str = PROMPT_VERSION) -> str:
     if not re.fullmatch(r"v\d+", version):
         raise ValueError(f"invalid prompt version: {version!r}")
