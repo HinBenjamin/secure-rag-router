@@ -28,11 +28,17 @@ from src.core.router import (
     load_system_prompt,
     resolve_prompt_version,
 )
-from src.core.security import Identity, PIIType, get_identity, redact_pii
+from src.core.security import Identity, PIIType, Role, get_identity, redact_pii
 from src.core.telemetry import (
     log_query_completed,
     log_query_failed,
     log_search_completed,
+)
+from src.domain.documents import (
+    DocumentIndex,
+    DocumentInfo,
+    resolve_documents_path,
+    resolve_pdf_dir,
 )
 from src.domain.extract import make_extract, query_terms
 from src.domain.retriever import Retriever, resolve_corpus_path, split_source
@@ -62,6 +68,17 @@ def create_app(
         prompt_version=prompt_version,
     )
     retriever = Retriever.from_jsonl(resolve_corpus_path())
+    documents_path = resolve_documents_path()
+    documents = (
+        DocumentIndex.from_jsonl(documents_path) if documents_path else DocumentIndex([])
+    )
+    pdf_dir = resolve_pdf_dir()
+
+    def _document_or_404(file: str, role: Role) -> DocumentInfo:
+        document = documents.get(file, role)
+        if document is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document introuvable")
+        return document
 
     app = FastAPI(
         title="Secure RAG Router",
@@ -99,6 +116,7 @@ def create_app(
         for match in matches[payload.offset : payload.offset + payload.limit]:
             file, page = split_source(match.source)
             extract, highlights = make_extract(match.content, terms)
+            document = documents.get(file, identity.role)
             hits.append(
                 SearchHit(
                     doc_id=match.doc_id,
@@ -106,6 +124,8 @@ def create_app(
                     classification=match.classification,
                     file=file,
                     page=page,
+                    saisine=document.saisine if document else None,
+                    published_at=document.published_at if document else None,
                     extract=extract,
                     highlights=highlights,
                 )
@@ -124,6 +144,23 @@ def create_app(
             offset=payload.offset,
             hits=hits,
         )
+
+    @app.get("/v1/documents/{file}", response_model=DocumentInfo, tags=["documents"])
+    def document_fiche(
+        file: str, identity: Identity = Depends(get_identity)
+    ) -> DocumentInfo:
+        return _document_or_404(file, identity.role)
+
+    @app.get("/v1/documents/{file}/pdf", tags=["documents"])
+    def document_pdf(file: str, identity: Identity = Depends(get_identity)) -> FileResponse:
+        document = _document_or_404(file, identity.role)
+        if pdf_dir is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document introuvable")
+        root = pdf_dir.resolve()
+        path = (root / document.file).resolve()
+        if path.parent != root or not path.is_file():
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document introuvable")
+        return FileResponse(path, media_type="application/pdf")
 
     @app.post("/v1/query", response_model=QueryResponse, tags=["rag"])
     def query(
