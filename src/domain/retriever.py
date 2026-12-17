@@ -1,0 +1,164 @@
+"""Role-filtered lexical retriever (BM25) over the mock JSONL corpus.
+
+The corpus is small and pre-chunked (one document = one passage), so a pure
+Python BM25 index keeps the project dependency-free and deterministic.
+"""
+
+import math
+import re
+import unicodedata
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from src.core.security import Role, can_access
+
+DEFAULT_CORPUS_PATH = Path(__file__).resolve().parents[2] / "data" / "corpus.jsonl"
+
+_TOKEN_RE = re.compile(r"[a-z0-9]+")
+_STOPWORDS = frozenset(
+    {
+        "a", "au", "aux", "avec", "ce", "ces", "cet", "cette", "combien", "comme",
+        "comment", "dans", "de", "des", "du", "elle", "elles", "en", "est", "et",
+        "il", "ils", "je", "la", "le", "les", "leur", "leurs", "ma", "mais", "me",
+        "mes", "mon", "ne", "ni", "nos", "notre", "nous", "on", "ou", "par",
+        "pas", "pour", "pourquoi", "quand", "que", "quel", "quelle", "quelles",
+        "quels", "qui", "quoi", "redacted", "sa", "sans", "se", "ses", "son",
+        "sont", "sur", "ta", "te", "tes", "ton", "tous", "tout", "toute",
+        "toutes", "tu", "un", "une", "vos", "votre", "vous",
+    }
+)
+_K1 = 1.5
+_B = 0.75
+
+
+class Document(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    doc_id: str = Field(min_length=1, max_length=64)
+    title: str = Field(min_length=1, max_length=200)
+    classification: Role
+    content: str = Field(min_length=1, max_length=10_000)
+    source: str = Field(min_length=1, max_length=200)
+    updated_at: str = Field(min_length=1, max_length=20)
+
+
+@dataclass(frozen=True)
+class RetrievedPassage:
+    doc_id: str
+    title: str
+    content: str
+    classification: Role
+    source: str
+    score: float
+
+
+def _normalize_token(token: str) -> str:
+    # shortcut: plural-only stemming; use a French stemmer if recall matters.
+    if len(token) > 3 and token.endswith("s"):
+        return token[:-1]
+    return token
+
+
+def _tokenize(text: str) -> list[str]:
+    lowered = unicodedata.normalize("NFKD", text.lower())
+    without_accents = "".join(
+        char for char in lowered if not unicodedata.combining(char)
+    )
+    tokens: list[str] = []
+    for raw in _TOKEN_RE.findall(without_accents):
+        if len(raw) < 2 or raw in _STOPWORDS:
+            continue
+        tokens.append(_normalize_token(raw))
+    return tokens
+
+
+class Retriever:
+    def __init__(self, documents: list[Document]) -> None:
+        if not documents:
+            raise ValueError("corpus must not be empty")
+        self._documents = documents
+        self._term_freqs = [
+            Counter(_tokenize(f"{doc.title} {doc.content}")) for doc in documents
+        ]
+        self._doc_lengths = [sum(freqs.values()) for freqs in self._term_freqs]
+        self._avg_length = sum(self._doc_lengths) / len(documents) or 1.0
+        doc_freq: Counter[str] = Counter()
+        for freqs in self._term_freqs:
+            doc_freq.update(freqs.keys())
+        total_docs = len(documents)
+        self._idf = {
+            term: math.log(1 + (total_docs - freq + 0.5) / (freq + 0.5))
+            for term, freq in doc_freq.items()
+        }
+
+    @classmethod
+    def from_jsonl(cls, path: Path = DEFAULT_CORPUS_PATH) -> "Retriever":
+        documents: list[Document] = []
+        seen: set[str] = set()
+        with path.open(encoding="utf-8") as handle:
+            for line_number, line in enumerate(handle, start=1):
+                if not line.strip():
+                    continue
+                try:
+                    document = Document.model_validate_json(line)
+                except ValidationError as exc:
+                    raise ValueError(
+                        f"invalid document at line {line_number}: {exc}"
+                    ) from exc
+                if document.doc_id in seen:
+                    raise ValueError(
+                        f"duplicate doc_id {document.doc_id!r} at line {line_number}"
+                    )
+                seen.add(document.doc_id)
+                documents.append(document)
+        return cls(documents)
+
+    def search(self, query: str, role: Role, top_k: int = 4) -> list[RetrievedPassage]:
+        if top_k <= 0:
+            return []
+        query_tokens = _tokenize(query)
+        if not query_tokens:
+            return []
+
+        allowed_indexes = [
+            index
+            for index, document in enumerate(self._documents)
+            if can_access(role, document.classification)
+        ]
+        scored: list[tuple[float, Document]] = []
+        for index in allowed_indexes:
+            document = self._documents[index]
+            freqs = self._term_freqs[index]
+            doc_length = self._doc_lengths[index]
+            score = 0.0
+            for term in query_tokens:
+                term_freq = freqs.get(term, 0)
+                if term_freq == 0:
+                    continue
+                idf = self._idf.get(term, 0.0)
+                denominator = term_freq + _K1 * (
+                    1 - _B + _B * doc_length / self._avg_length
+                )
+                score += idf * (term_freq * (_K1 + 1)) / denominator
+            if score > 0:
+                scored.append((score, document))
+
+        if not scored:
+            return []
+        scored.sort(key=lambda item: (-item[0], item[1].doc_id))
+        top = scored[:top_k]
+        best_score = top[0][0]
+        return [
+            RetrievedPassage(
+                doc_id=document.doc_id,
+                title=document.title,
+                content=document.content,
+                classification=document.classification,
+                source=document.source,
+                score=round(score / best_score, 6),
+            )
+            for score, document in top
+        ]

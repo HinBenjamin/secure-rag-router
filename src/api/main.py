@@ -1,0 +1,199 @@
+from time import perf_counter
+from uuid import uuid4
+
+from fastapi import Depends, FastAPI, HTTPException, Response, status
+
+from src.api.schemas import (
+    HealthResponse,
+    QueryRequest,
+    QueryResponse,
+    RoutingInfo,
+    SecurityInfo,
+    Source,
+    UsageInfo,
+)
+from src.core.router import (
+    PROMPT_VERSION,
+    ModelAPIError,
+    ModelGateway,
+    ModelNotConfiguredError,
+    PromptPassage,
+    Router,
+    RouterSettings,
+    build_gateway,
+    load_system_prompt,
+)
+from src.core.security import Identity, PIIType, get_identity, redact_pii
+from src.core.telemetry import log_query_completed, log_query_failed
+from src.domain.retriever import Retriever
+
+APP_VERSION = "0.3.0"
+
+
+def _elapsed_ms(started: float) -> float:
+    return round((perf_counter() - started) * 1000, 3)
+
+
+def create_app(
+    gateway: ModelGateway | None = None,
+    settings: RouterSettings | None = None,
+) -> FastAPI:
+    resolved_settings = settings if settings is not None else RouterSettings.from_env()
+    resolved_gateway = (
+        gateway if gateway is not None else build_gateway(resolved_settings)
+    )
+    router = Router(
+        gateway=resolved_gateway,
+        small=resolved_settings.small,
+        large=resolved_settings.large,
+        system_prompt=load_system_prompt(),
+        prompt_version=PROMPT_VERSION,
+    )
+    retriever = Retriever.from_jsonl()
+
+    app = FastAPI(
+        title="Secure RAG Router",
+        version=APP_VERSION,
+        description=(
+            "API RAG sécurisée : retrieval RBAC, masquage PII, "
+            "routage de modèles avec fallback."
+        ),
+    )
+
+    @app.get("/healthz", response_model=HealthResponse, tags=["ops"])
+    def healthz() -> HealthResponse:
+        return HealthResponse(status="ok", version=app.version)
+
+    @app.post("/v1/query", response_model=QueryResponse, tags=["rag"])
+    def query(
+        payload: QueryRequest,
+        response: Response,
+        identity: Identity = Depends(get_identity),
+    ) -> QueryResponse:
+        request_id = uuid4().hex
+        started = perf_counter()
+
+        redacted_question = redact_pii(payload.question)
+        hits = retriever.search(redacted_question.text, identity.role, payload.top_k)
+        redaction_count = redacted_question.count
+        redacted_types = set(redacted_question.types)
+
+        passages: list[PromptPassage] = []
+        sources: list[Source] = []
+        for hit in hits:
+            redacted_title = redact_pii(hit.title)
+            redacted_content = redact_pii(hit.content)
+            redaction_count += redacted_title.count + redacted_content.count
+            redacted_types.update(redacted_title.types)
+            redacted_types.update(redacted_content.types)
+            passages.append(
+                PromptPassage(
+                    doc_id=hit.doc_id,
+                    title=redacted_title.text,
+                    content=redacted_content.text,
+                    classification=hit.classification,
+                )
+            )
+            sources.append(
+                Source(
+                    doc_id=hit.doc_id,
+                    title=hit.title,
+                    classification=hit.classification,
+                    score=hit.score,
+                )
+            )
+
+        try:
+            generation = router.generate(
+                question=redacted_question.text,
+                passages=passages,
+            )
+        except ModelNotConfiguredError:
+            latency_ms = _elapsed_ms(started)
+            log_query_failed(
+                request_id=request_id,
+                role=identity.role.value,
+                error_type="model_not_configured",
+                latency_ms=latency_ms,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="LLM provider is not configured",
+                headers={"X-Request-ID": request_id},
+            ) from None
+        except ModelAPIError as exc:
+            latency_ms = _elapsed_ms(started)
+            log_query_failed(
+                request_id=request_id,
+                role=identity.role.value,
+                error_type="model_api_error",
+                error_model=exc.model,
+                error_status=exc.status_code,
+                latency_ms=latency_ms,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="LLM provider failed",
+                headers={"X-Request-ID": request_id},
+            ) from None
+        except Exception:
+            latency_ms = _elapsed_ms(started)
+            log_query_failed(
+                request_id=request_id,
+                role=identity.role.value,
+                error_type="internal_error",
+                latency_ms=latency_ms,
+            )
+            raise
+
+        latency_ms = _elapsed_ms(started)
+        usage = UsageInfo(
+            prompt_tokens=generation.prompt_tokens,
+            completion_tokens=generation.completion_tokens,
+            cost_usd=generation.cost_usd,
+            latency_ms=latency_ms,
+        )
+        routing = RoutingInfo(
+            tier=generation.tier,
+            model=generation.model,
+            prompt_version=generation.prompt_version,
+            fallback_used=generation.fallback_used,
+            reason=generation.reason,
+        )
+        security = SecurityInfo(
+            pii_redacted=redaction_count > 0,
+            redaction_count=redaction_count,
+            redacted_types=[
+                pii_type for pii_type in PIIType if pii_type in redacted_types
+            ],
+        )
+        log_query_completed(
+            request_id=request_id,
+            role=identity.role.value,
+            tier=generation.tier,
+            model=generation.model,
+            prompt_version=generation.prompt_version,
+            fallback_used=generation.fallback_used,
+            reason=generation.reason,
+            prompt_tokens=generation.prompt_tokens,
+            completion_tokens=generation.completion_tokens,
+            cost_usd=generation.cost_usd,
+            latency_ms=latency_ms,
+            source_count=len(sources),
+            pii_redaction_count=redaction_count,
+        )
+        response.headers["X-Request-ID"] = request_id
+        return QueryResponse(
+            request_id=request_id,
+            role=identity.role,
+            answer=generation.answer,
+            sources=sources,
+            routing=routing,
+            security=security,
+            usage=usage,
+        )
+
+    return app
+
+
+app = create_app()

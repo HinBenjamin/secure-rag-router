@@ -1,0 +1,19 @@
+{
+  "users": [
+    {
+      "api_key": "demo-public-key",
+      "user_id": "usr_public_demo",
+      "role": "public"
+    },
+    {
+      "api_key": "demo-interne-key",
+      "user_id": "usr_interne_demo",
+      "role": "interne"
+    },
+    {
+      "api_key": "demo-admin-key",
+      "user_id": "usr_admin_demo",
+      "role": "admin"
+    }
+  ]
+}

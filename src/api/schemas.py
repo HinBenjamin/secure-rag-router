@@ -1,0 +1,86 @@
+"""Strict public API contract.
+
+The response envelope is the same in the stub and in the final implementation:
+clients and evals can be written once against this shape.
+"""
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from src.core.security import PIIType, Role
+
+
+class QueryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    question: str = Field(
+        min_length=3,
+        max_length=2_000,
+        description="Question en langage naturel.",
+    )
+    top_k: int = Field(
+        default=4,
+        ge=1,
+        le=8,
+        description="Nombre maximum de passages retournés par le retriever.",
+    )
+
+
+class Source(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    doc_id: str = Field(min_length=1, max_length=64)
+    title: str = Field(min_length=1, max_length=200)
+    classification: Role
+    score: float = Field(
+        ge=0.0,
+        le=1.0,
+        description="Pertinence normalisée entre 0 et 1.",
+    )
+
+
+class RoutingInfo(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tier: Literal["small", "large", "stub"]
+    model: str = Field(min_length=1, max_length=100)
+    prompt_version: str = Field(min_length=1, max_length=20)
+    fallback_used: bool = False
+    reason: str = Field(min_length=1, max_length=200)
+
+
+class SecurityInfo(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    pii_redacted: bool
+    redaction_count: int = Field(ge=0)
+    redacted_types: list[PIIType] = Field(default_factory=list, max_length=8)
+
+
+class UsageInfo(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    prompt_tokens: int = Field(ge=0)
+    completion_tokens: int = Field(ge=0)
+    cost_usd: float = Field(ge=0.0, le=100.0)
+    latency_ms: float = Field(ge=0.0)
+
+
+class QueryResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    request_id: str = Field(min_length=1, max_length=64)
+    role: Role
+    answer: str = Field(min_length=1, max_length=10_000)
+    sources: list[Source] = Field(default_factory=list, max_length=8)
+    routing: RoutingInfo
+    security: SecurityInfo
+    usage: UsageInfo
+
+
+class HealthResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["ok"]
+    version: str = Field(min_length=1, max_length=20)
