@@ -203,9 +203,9 @@
       });
       current.shown += body.hits.length;
       var avis = Object.keys(current.groups).length;
-      statusEl.textContent = current.total + (current.total > 1 ? " pages trouvées" : " page trouvée")
+      statusEl.textContent = current.total + (current.total > 1 ? " passages trouvés" : " passage trouvé")
         + " dans " + avis + (avis > 1 ? " avis" : " avis")
-        + (current.shown < current.total ? " (" + current.shown + " affichées)" : "") + ".";
+        + (current.shown < current.total ? " (" + current.shown + " affichés)" : "") + ".";
       more.hidden = current.shown >= current.total;
     }
 
