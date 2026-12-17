@@ -10,6 +10,9 @@ from src.api.schemas import (
     QueryRequest,
     QueryResponse,
     RoutingInfo,
+    SearchHit,
+    SearchRequest,
+    SearchResponse,
     SecurityInfo,
     Source,
     UsageInfo,
@@ -26,8 +29,13 @@ from src.core.router import (
     resolve_prompt_version,
 )
 from src.core.security import Identity, PIIType, get_identity, redact_pii
-from src.core.telemetry import log_query_completed, log_query_failed
-from src.domain.retriever import Retriever, resolve_corpus_path
+from src.core.telemetry import (
+    log_query_completed,
+    log_query_failed,
+    log_search_completed,
+)
+from src.domain.extract import make_extract, query_terms
+from src.domain.retriever import Retriever, resolve_corpus_path, split_source
 
 APP_VERSION = "0.3.0"
 INDEX_HTML = Path(__file__).resolve().parent / "static" / "index.html"
@@ -71,6 +79,51 @@ def create_app(
     @app.get("/healthz", response_model=HealthResponse, tags=["ops"])
     def healthz() -> HealthResponse:
         return HealthResponse(status="ok", version=app.version)
+
+    @app.post("/v1/search", response_model=SearchResponse, tags=["search"])
+    def search(
+        payload: SearchRequest,
+        response: Response,
+        identity: Identity = Depends(get_identity),
+    ) -> SearchResponse:
+        request_id = uuid4().hex
+        started = perf_counter()
+        terms = query_terms(payload.query)
+        if not terms:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="La requête ne contient aucun terme cherchable.",
+            )
+        matches = retriever.match_all(payload.query, identity.role)
+        hits: list[SearchHit] = []
+        for match in matches[payload.offset : payload.offset + payload.limit]:
+            file, page = split_source(match.source)
+            extract, highlights = make_extract(match.content, terms)
+            hits.append(
+                SearchHit(
+                    doc_id=match.doc_id,
+                    title=match.title,
+                    classification=match.classification,
+                    file=file,
+                    page=page,
+                    extract=extract,
+                    highlights=highlights,
+                )
+            )
+        log_search_completed(
+            request_id=request_id,
+            role=identity.role.value,
+            total=len(matches),
+            latency_ms=_elapsed_ms(started),
+        )
+        response.headers["X-Request-ID"] = request_id
+        return SearchResponse(
+            request_id=request_id,
+            role=identity.role,
+            total=len(matches),
+            offset=payload.offset,
+            hits=hits,
+        )
 
     @app.post("/v1/query", response_model=QueryResponse, tags=["rag"])
     def query(

@@ -167,3 +167,18 @@ def test_cli_returns_2_on_unknown_file(
     questions = _write_questions(tmp_path / "q.jsonl", [typo])
     assert main(["--questions", str(questions), "--corpus", f"x={corpus}"]) == 2
     assert "q-dja" in capsys.readouterr().err
+
+
+def test_motcle_exhaustivity_and_precision(corpus: Path, tmp_path: Path) -> None:
+    motcle = {
+        "id": "q-motcle",
+        "question": "glyphosate",
+        "role": "public",
+        "kind": "motcle",
+        "expected": [{"file": "a.pdf", "page": 1}, {"file": "b.pdf", "page": 1}],
+    }
+    questions = load_questions(_write_questions(tmp_path / "q.jsonl", [motcle]))
+    result = evaluate(Retriever.from_jsonl(corpus), questions, k=5)
+    assert result.motcle.n == 1
+    assert result.motcle.exhaustivite == 0.5
+    assert result.motcle.precision == 0.5

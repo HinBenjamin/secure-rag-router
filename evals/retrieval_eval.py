@@ -5,6 +5,8 @@ questions compare corpora built with different chunkers. A retrieved passage
 is a hit when its ``source`` equals ``f"{file}#page={page}"``. ``rbac``
 questions are asked with their role and must never surface their expected
 page; they are excluded from recall and MRR and counted as leaks instead.
+``motcle`` questions list every page that contains the term(s): the exact
+search (``match_all``) is scored on exhaustiveness and precision.
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from src.core.security import Role
 from src.domain.retriever import Retriever
 
-Kind = Literal["texte", "tableau", "rbac"]
+Kind = Literal["texte", "tableau", "rbac", "motcle"]
 _SCORED_KINDS = ("texte", "tableau")
 
 
@@ -59,6 +61,13 @@ class KindScore:
 
 
 @dataclass(frozen=True)
+class MotcleScore:
+    n: int
+    exhaustivite: float
+    precision: float
+
+
+@dataclass(frozen=True)
 class EvalResult:
     k: int
     overall: KindScore
@@ -66,6 +75,7 @@ class EvalResult:
     rbac_n: int
     rbac_leaks: int
     misses: list[str]
+    motcle: MotcleScore
 
 
 @dataclass(frozen=True)
@@ -126,8 +136,18 @@ def evaluate(retriever: Retriever, questions: list[Question], k: int = 5) -> Eva
     ranks_by_kind: dict[str, list[int | None]] = {kind: [] for kind in _SCORED_KINDS}
     misses: list[str] = []
     rbac_n = rbac_leaks = 0
+    exhaustivity: list[float] = []
+    precision: list[float] = []
     for question in questions:
         wanted = {expected.source for expected in question.expected}
+        if question.kind == "motcle":
+            returned = {hit.source for hit in retriever.match_all(question.question, question.role)}
+            found = len(wanted & returned)
+            exhaustivity.append(found / len(wanted))
+            precision.append(found / len(returned) if returned else 0.0)
+            if found < len(wanted):
+                misses.append(question.id)
+            continue
         hits = retriever.search(question.question, question.role, top_k=k)
         rank = next(
             (index for index, hit in enumerate(hits, start=1) if hit.source in wanted),
@@ -148,6 +168,11 @@ def evaluate(retriever: Retriever, questions: list[Question], k: int = 5) -> Eva
         rbac_n=rbac_n,
         rbac_leaks=rbac_leaks,
         misses=misses,
+        motcle=MotcleScore(
+            n=len(exhaustivity),
+            exhaustivite=round(sum(exhaustivity) / len(exhaustivity), 4) if exhaustivity else 0.0,
+            precision=round(sum(precision) / len(precision), 4) if precision else 0.0,
+        ),
     )
 
 
@@ -179,8 +204,8 @@ def format_markdown(
 ) -> str:
     k = next(iter(corpora.values())).k
     lines = [
-        f"| Corpus | Recall@{k} | MRR | Recall@{k} texte | Recall@{k} tableau | Fuites RBAC |",
-        "|---|---:|---:|---:|---:|---:|",
+        f"| Corpus | Recall@{k} | MRR | Recall@{k} texte | Recall@{k} tableau | Exhaustivité mots-clés | Précision mots-clés | Fuites RBAC |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for name, result in corpora.items():
         lines.append(
@@ -188,6 +213,8 @@ def format_markdown(
             f"| {result.overall.mrr:.3f} "
             f"| {result.by_kind['texte'].recall_at_k:.1%} ({result.by_kind['texte'].n}) "
             f"| {result.by_kind['tableau'].recall_at_k:.1%} ({result.by_kind['tableau'].n}) "
+            f"| {result.motcle.exhaustivite:.1%} ({result.motcle.n}) "
+            f"| {result.motcle.precision:.1%} "
             f"| {result.rbac_leaks}/{result.rbac_n} |"
         )
     if manual:

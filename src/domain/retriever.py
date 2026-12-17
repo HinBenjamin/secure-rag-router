@@ -63,6 +63,12 @@ class RetrievedPassage:
     score: float
 
 
+def split_source(source: str) -> tuple[str, int]:
+    """"a.pdf#page=12" -> ("a.pdf", 12); a source without a page -> (source, 0)."""
+    file, separator, page = source.partition("#page=")
+    return (file, int(page)) if separator and page.isdigit() else (source, 0)
+
+
 def _normalize_token(token: str) -> str:
     # shortcut: plural-only stemming; use a French stemmer if recall matters.
     if len(token) > 3 and token.endswith("s"):
@@ -132,6 +138,30 @@ class Retriever:
                 seen.add(document.doc_id)
                 documents.append(document)
         return cls(documents)
+
+    def match_all(self, query: str, role: Role) -> list[RetrievedPassage]:
+        """Every allowed passage containing all query terms, by file then page."""
+        query_tokens = set(_tokenize(query))
+        if not query_tokens:
+            return []
+        matches = [
+            document
+            for document, freqs in zip(self._documents, self._term_freqs)
+            if can_access(role, document.classification)
+            and query_tokens <= freqs.keys()
+        ]
+        matches.sort(key=lambda doc: (*split_source(doc.source), doc.doc_id))
+        return [
+            RetrievedPassage(
+                doc_id=document.doc_id,
+                title=document.title,
+                content=document.content,
+                classification=document.classification,
+                source=document.source,
+                score=1.0,
+            )
+            for document in matches
+        ]
 
     def search(self, query: str, role: Role, top_k: int = 4) -> list[RetrievedPassage]:
         if top_k <= 0:
