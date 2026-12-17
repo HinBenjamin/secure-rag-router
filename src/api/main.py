@@ -1,7 +1,9 @@
+from pathlib import Path
 from time import perf_counter
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Response, status
+from fastapi.responses import FileResponse
 
 from src.api.schemas import (
     HealthResponse,
@@ -28,6 +30,7 @@ from src.core.telemetry import log_query_completed, log_query_failed
 from src.domain.retriever import Retriever
 
 APP_VERSION = "0.3.0"
+INDEX_HTML = Path(__file__).resolve().parent / "static" / "index.html"
 
 
 def _elapsed_ms(started: float) -> float:
@@ -59,6 +62,10 @@ def create_app(
             "routage de modèles avec fallback."
         ),
     )
+
+    @app.get("/", include_in_schema=False)
+    def demo_page() -> FileResponse:
+        return FileResponse(INDEX_HTML, media_type="text/html")
 
     @app.get("/healthz", response_model=HealthResponse, tags=["ops"])
     def healthz() -> HealthResponse:

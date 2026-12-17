@@ -137,6 +137,22 @@ def test_healthz() -> None:
     assert response.json() == {"status": "ok", "version": "0.3.0"}
 
 
+def test_demo_page_is_served_at_root() -> None:
+    response = client.get("/")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    html = response.text
+    assert '<html lang="fr">' in html
+    assert 'id="question"' in html
+    assert 'name="role"' in html
+    assert 'id="ask"' in html
+    assert "/v1/query" in html
+    assert "demo-public-key" in html
+    assert "demo-interne-key" in html
+    assert "demo-admin-key" in html
+    assert "/docs" in html
+
+
 def test_query_requires_api_key() -> None:
     response = client.post("/v1/query", json={"question": "Quels sont les horaires ?"})
     assert response.status_code == 401
