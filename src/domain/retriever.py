@@ -23,7 +23,9 @@ def resolve_corpus_path() -> Path:
     value = (os.getenv("CORPUS_PATH") or "").strip()
     return Path(value) if value else DEFAULT_CORPUS_PATH
 
-_TOKEN_RE = re.compile(r"[a-z0-9]+")
+# Compound terms stay whole: "2,4-d", "94-75-7" (CAS), "0,05".
+_TOKEN_RE = re.compile(r"[a-z0-9]+(?:[-,.][a-z0-9]+)*")
+_PART_RE = re.compile(r"[a-z0-9]+")
 _STOPWORDS = frozenset(
     {
         "a", "au", "aux", "avec", "ce", "ces", "cet", "cette", "combien", "comme",
@@ -68,16 +70,24 @@ def _normalize_token(token: str) -> str:
     return token
 
 
-def _tokenize(text: str) -> list[str]:
+def _tokenize(text: str, *, with_parts: bool = False) -> list[str]:
+    """Split text into search terms.
+
+    Documents are indexed ``with_parts`` so that "fongique" also finds
+    "anti-fongique"; queries keep compound terms whole.
+    """
     lowered = unicodedata.normalize("NFKD", text.lower())
     without_accents = "".join(
         char for char in lowered if not unicodedata.combining(char)
     )
     tokens: list[str] = []
     for raw in _TOKEN_RE.findall(without_accents):
-        if len(raw) < 2 or raw in _STOPWORDS:
-            continue
-        tokens.append(_normalize_token(raw))
+        parts = _PART_RE.findall(raw) if with_parts else []
+        candidates = [raw] + (parts if len(parts) > 1 else [])
+        for candidate in candidates:
+            if len(candidate) < 2 or candidate in _STOPWORDS:
+                continue
+            tokens.append(_normalize_token(candidate))
     return tokens
 
 
@@ -87,7 +97,8 @@ class Retriever:
             raise ValueError("corpus must not be empty")
         self._documents = documents
         self._term_freqs = [
-            Counter(_tokenize(f"{doc.title} {doc.content}")) for doc in documents
+            Counter(_tokenize(f"{doc.title} {doc.content}", with_parts=True))
+            for doc in documents
         ]
         self._doc_lengths = [sum(freqs.values()) for freqs in self._term_freqs]
         self._avg_length = sum(self._doc_lengths) / len(documents) or 1.0
