@@ -781,6 +781,33 @@ def test_redact_pii_ignores_invalid_candidates_and_non_pii() -> None:
     assert result.text == raw
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Doses (mg/kg) : 0 5 10 20 50 100 200 6",
+        "## 3.2.1.4 Toxicité chronique",
+        "voir la section 3.2.1.4",
+        "voir § 3.2.1.4",
+        "LMR 0,05 mg/kg ; NOAEL 12,5 mg/kg pc/j",
+    ],
+)
+def test_redact_pii_keeps_scientific_values(text: str) -> None:
+    assert redact_pii(text).text == text
+
+
+@pytest.mark.parametrize(
+    ("text", "placeholder"),
+    [
+        ("carte 4111-1111-1111-1111", "[REDACTED_CARD]"),
+        ("carte 4111111111111111", "[REDACTED_CARD]"),
+        ("serveur 10.0.0.1 en panne", "[REDACTED_IP_ADDRESS]"),
+        ("203.0.113.42 est bloquée", "[REDACTED_IP_ADDRESS]"),
+    ],
+)
+def test_redact_pii_still_masks_real_pii(text: str, placeholder: str) -> None:
+    assert placeholder in redact_pii(text).text
+
+
 def test_retriever_filters_by_role_before_scoring() -> None:
     assert retriever.search("Grille salariale 2026", Role.PUBLIC, 4) == []
     admin_hits = retriever.search("Grille salariale 2026", Role.ADMIN, 4)
