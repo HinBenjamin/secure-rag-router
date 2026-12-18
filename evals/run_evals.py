@@ -37,7 +37,8 @@ from src.core.router import (
     OpenAICompatibleGateway,
     RouterSettings,
 )
-from src.core.security import USERS_PATH, Role, can_access, redact_pii
+from src.core.accounts import DEFAULT_USERS_PATH
+from src.core.security import Role, can_access, redact_pii
 
 DEFAULT_DATASET_PATH = Path(__file__).resolve().parent / "dataset.jsonl"
 OFFLINE_SMALL_MODEL = "eval-small"
@@ -253,8 +254,8 @@ def _build_eval_gateway(mode: str, settings: RouterSettings) -> ModelGateway:
 
 
 def _role_keys() -> dict[Role, str]:
-    payload = json.loads(USERS_PATH.read_text(encoding="utf-8"))
-    return {Role(item["role"]): str(item["api_key"]) for item in payload["users"]}
+    payload = json.loads(DEFAULT_USERS_PATH.read_text(encoding="utf-8"))  # demo keys, never a production file
+    return {Role(item["role"]): str(item["api_key"]) for item in payload["users"] if item.get("api_key")}
 
 
 def _context_section(user_prompt: str) -> str:

@@ -129,6 +129,14 @@ class StatusResponse(BaseModel):
     rejected_files: list[str] = Field(default_factory=list, description="Rôle admin uniquement.")
 
 
+class MeResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: str
+    display_name: str
+    role: Role
+
+
 class HealthResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

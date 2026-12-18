@@ -188,12 +188,12 @@ def test_corpus_path_env_selects_corpus(
 
 
 def test_search_page_is_served() -> None:
-    response = client.get("/recherche")
-    assert response.status_code == 200
-    assert response.headers["content-type"].startswith("text/html")
-    html = response.text
-    for marker in ('id="q"', "/v1/search", "/v1/documents/", 'name="role"', "Aucun résultat"):
+    response = client.get("/recherche", follow_redirects=False)
+    assert response.status_code == 303 and response.headers["location"] == "/connexion"
+    html = (Path(__file__).resolve().parents[1] / "src" / "api" / "static" / "search.html").read_text(encoding="utf-8")
+    for marker in ('id="q"', "/v1/search", "/v1/documents/", "/v1/me", "/deconnexion", "Aucun résultat"):
         assert marker in html
+    assert 'name="role"' not in html and "demo-" not in html  # no demo keys in the production page
     assert "pertinence" not in html.lower()
     assert "innerHTML" not in html
     assert '<form id="search-form" method="post"' in html  # no JS: query must not go into the URL

@@ -25,6 +25,7 @@
     h1 { font-size: 1.6rem; margin: 0 0 4px; }
     .lead { color: var(--muted); margin: 0 0 24px; }
     form { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+    form#who { background: none; border: 0; padding: 0; margin: 0 0 8px; justify-content: flex-end; }
     fieldset { border: 0; padding: 0; margin: 0 0 16px; display: flex; flex-wrap: wrap; gap: 8px 20px; }
     legend { font-weight: 600; margin-bottom: 6px; padding: 0; }
     .search-row { display: flex; gap: 10px; }
@@ -55,17 +56,14 @@
 </head>
 <body>
 <main>
+  <form class="meta" id="who" method="post" action="/deconnexion" hidden>
+    <span id="who-name"></span><button class="link" type="submit">Déconnexion</button>
+  </form>
   <h1>Recherche dans les avis</h1>
   <p class="meta" id="update" hidden></p>
   <p class="lead">Trouve toutes les pages qui contiennent les termes cherchés, avec l'extrait exact et un lien vers le PDF.</p>
 
   <form id="search-form" method="post">
-    <fieldset>
-      <legend>Profil (démonstration)</legend>
-      <label><input type="radio" name="role" value="public"> Conseiller terrain</label>
-      <label><input type="radio" name="role" value="interne" checked> Chargé de veille</label>
-      <label><input type="radio" name="role" value="admin"> Direction</label>
-    </fieldset>
     <label for="q">Termes à chercher</label>
     <div class="search-row">
       <input type="search" id="q" name="q" required minlength="2" maxlength="200" autocomplete="off" placeholder="glyphosate LMR, 94-75-7, 2021-SA-0123…">
@@ -93,8 +91,8 @@
 <script>
   (function () {
     "use strict";
-    var KEYS = { public: "demo-public-key", interne: "demo-interne-key", admin: "demo-admin-key" };
     var LABELS = { public: "Public", interne: "Interne", admin: "Direction" };
+    var ROLES = { public: "Conseiller terrain", interne: "Chargé de veille", admin: "Direction" };
     var PAGE_SIZE = 50;
     var form = document.getElementById("search-form");
     var input = document.getElementById("q");
@@ -112,8 +110,12 @@
     }
 
     function headers() {
-      var role = form.querySelector('input[name="role"]:checked').value;
-      return { "Content-Type": "application/json", "X-API-Key": KEYS[role] };
+      return { "Content-Type": "application/json" };  // the session cookie identifies the user
+    }
+
+    function toLogin(response) {
+      if (response.status === 401) { location.href = "/connexion"; return true; }
+      return false;
     }
 
     function avisTitle(title) {
@@ -148,6 +150,7 @@
       }
       try {
         var response = await fetch("/v1/documents/" + encodeURIComponent(file) + "/pdf", { headers: headers() });
+        if (toLogin(response)) { tab.close(); return; }
         if (!response.ok) throw new Error();
         var url = URL.createObjectURL(await response.blob());
         var target = url + (page ? "#page=" + page : "");
@@ -160,6 +163,7 @@
 
     async function openFiche(file) {
       var response = await fetch("/v1/documents/" + encodeURIComponent(file), { headers: headers() });
+      if (toLogin(response)) return;
       if (!response.ok) { showError("La fiche de cet avis n'est pas disponible pour votre profil."); return; }
       var doc = await response.json();
       document.getElementById("fiche-title").textContent = doc.title;
@@ -221,6 +225,7 @@
           headers: headers(),
           body: JSON.stringify({ query: current.query, offset: offset, limit: PAGE_SIZE })
         });
+        if (toLogin(response)) return;
         if (response.status === 422) { showError("Saisissez au moins un terme significatif (pas seulement « le », « de »…)."); return; }
         if (!response.ok) { showError("La recherche a échoué. Réessayez dans un instant."); return; }
         var body = await response.json();
@@ -259,7 +264,17 @@
       }
     }
 
-    form.querySelectorAll('input[name="role"]').forEach(function (radio) { radio.addEventListener("change", loadStatus); });
+    async function loadMe() {
+      try {
+        var response = await fetch("/v1/me", { headers: headers() });
+        if (toLogin(response) || !response.ok) return;
+        var me = await response.json();
+        document.getElementById("who-name").textContent = "Connecté : " + me.display_name + " (" + (ROLES[me.role] || me.role) + ") · ";
+        document.getElementById("who").hidden = false;
+      } catch (e) { /* the search itself reports the outage */ }
+    }
+
+    loadMe();
     loadStatus();
 
     form.addEventListener("submit", function (event) {

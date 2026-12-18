@@ -1,17 +1,12 @@
-"""Security primitives: roles, RBAC, PII redaction, and demo API-key auth."""
+"""Security primitives: roles, RBAC, PII redaction, and identity (session cookie or API key)."""
 
-import json
 import re
-import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
-from pathlib import Path
 
-from fastapi import Header, HTTPException, status
+from fastapi import Header, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict
-
-USERS_PATH = Path(__file__).resolve().parents[2] / "data" / "users.json"
 
 
 class Role(str, Enum):
@@ -150,42 +145,44 @@ class Identity(BaseModel):
 
     user_id: str
     role: Role
+    display_name: str = ""
 
 
-class _UserRecord(Identity):
-    api_key: str
+def _identity(user) -> Identity:
+    return Identity(user_id=user.user_id, role=user.role, display_name=user.display_name)
 
 
-def _load_identities() -> dict[str, Identity]:
-    payload = json.loads(USERS_PATH.read_text(encoding="utf-8"))
-    records = [_UserRecord.model_validate(item) for item in payload["users"]]
-    # shortcut: plaintext demo keys in data/users.json; replace with hashed
-    # secrets or an identity provider before any real deployment.
-    return {
-        record.api_key: Identity(user_id=record.user_id, role=record.role)
-        for record in records
-    }
-
-
-_IDENTITIES = _load_identities()
+def session_identity(request: Request) -> Identity | None:
+    """The logged-in user of the `session` cookie, or None (no cookie, expired, account gone or disabled)."""
+    token = request.cookies.get("session")
+    if not token:
+        return None
+    user_id = request.app.state.sessions.get(token)
+    user = request.app.state.users.get(user_id) if user_id else None
+    if user is None or user.disabled:
+        request.app.state.sessions.delete(token)
+        return None
+    return _identity(user)
 
 
 def get_identity(
+    request: Request,
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
 ) -> Identity:
+    identity = session_identity(request)
+    if identity is not None:
+        return identity
     if x_api_key is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Missing X-API-Key header",
             headers={"WWW-Authenticate": "ApiKey"},
         )
-
-    for api_key, identity in _IDENTITIES.items():
-        if secrets.compare_digest(api_key, x_api_key):
-            return identity
-
-    raise HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Invalid API key",
-        headers={"WWW-Authenticate": "ApiKey"},
-    )
+    user = request.app.state.users.by_api_key(x_api_key)
+    if user is None or user.disabled:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid API key",
+            headers={"WWW-Authenticate": "ApiKey"},
+        )
+    return _identity(user)

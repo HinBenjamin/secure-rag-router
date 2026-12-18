@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Connexion — Recherche dans les avis</title>
+  <style>
+    :root { --ink: #1d2a24; --muted: #5b6b63; --line: #d8dfd9; --accent: #24563f; --bg: #f6f7f4; }
+    body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+    main { max-width: 380px; margin: 12vh auto; padding: 0 20px; }
+    h1 { font-size: 1.4rem; margin: 0 0 20px; }
+    form { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 20px; display: grid; gap: 8px; }
+    label { font-weight: 600; font-size: 0.95rem; margin-top: 6px; }
+    input { font: inherit; padding: 9px 10px; border: 1px solid var(--line); border-radius: 6px; }
+    input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+    button { font: inherit; margin-top: 12px; padding: 10px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; cursor: pointer; }
+    #error { color: #9b1c1c; margin: 0 0 4px; }
+    .hint { color: var(--muted); font-size: 0.85rem; margin-top: 14px; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Recherche dans les avis</h1>
+  <form method="post" action="/connexion">
+    <p id="error" role="alert" hidden>Identifiant ou mot de passe incorrect.</p>
+    <label for="user_id">Identifiant</label>
+    <input id="user_id" name="user_id" autocomplete="username" required maxlength="64" autofocus>
+    <label for="password">Mot de passe</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="200">
+    <button type="submit">Se connecter</button>
+  </form>
+  <p class="hint">Mot de passe oublié ou compte bloqué : voir avec la DSI.</p>
+</main>
+<script>
+  if (new URLSearchParams(location.search).get("erreur")) document.getElementById("error").hidden = false;
+</script>
+</body>
+</html>

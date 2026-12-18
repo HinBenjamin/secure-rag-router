@@ -1,14 +1,18 @@
 import json
 import os
+import time
+from collections.abc import Callable
 from pathlib import Path
 from time import perf_counter
+from urllib.parse import parse_qs
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, HTTPException, Response, status
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
+from fastapi.responses import FileResponse, RedirectResponse
 
 from src.api.schemas import (
     HealthResponse,
+    MeResponse,
     QueryRequest,
     QueryResponse,
     RoutingInfo,
@@ -38,7 +42,10 @@ from src.core.security import (
     can_access,
     get_identity,
     redact_pii,
+    session_identity,
 )
+from src.core.accounts import UserStore, resolve_users_path, verify_password
+from src.core.sessions import LoginThrottle, SessionStore
 from src.core.telemetry import (
     log_query_completed,
     log_query_failed,
@@ -56,6 +63,7 @@ from src.domain.retriever import Retriever, resolve_corpus_path, split_source
 APP_VERSION = "0.3.0"
 INDEX_HTML = Path(__file__).resolve().parent / "static" / "index.html"
 SEARCH_HTML = Path(__file__).resolve().parent / "static" / "search.html"
+LOGIN_HTML = Path(__file__).resolve().parent / "static" / "login.html"
 # Access depends on the X-API-Key header, which shared caches do not key on.
 NO_STORE = "private, no-store"
 
@@ -76,6 +84,8 @@ def _elapsed_ms(started: float) -> float:
 def create_app(
     gateway: ModelGateway | None = None,
     settings: RouterSettings | None = None,
+    users_path: Path | None = None,
+    now: Callable[[], float] = time.monotonic,
 ) -> FastAPI:
     resolved_settings = settings if settings is not None else RouterSettings.from_env()
     resolved_gateway = (
@@ -111,14 +121,56 @@ def create_app(
             "routage de modèles avec fallback."
         ),
     )
+    app.state.users = UserStore(users_path or resolve_users_path())
+    app.state.sessions = SessionStore(now=now)
+    app.state.throttle = LoginThrottle(now=now)
 
     @app.get("/", include_in_schema=False)
     def demo_page() -> FileResponse:
         return FileResponse(INDEX_HTML, media_type="text/html")
 
-    @app.get("/recherche", include_in_schema=False)
-    def search_page() -> FileResponse:
-        return FileResponse(SEARCH_HTML, media_type="text/html")
+    @app.get("/recherche", include_in_schema=False, response_model=None)
+    def search_page(request: Request) -> FileResponse | RedirectResponse:
+        if session_identity(request) is None:
+            return RedirectResponse("/connexion", status_code=status.HTTP_303_SEE_OTHER)
+        return FileResponse(SEARCH_HTML, media_type="text/html", headers={"Cache-Control": NO_STORE})
+
+    @app.get("/connexion", include_in_schema=False)
+    def login_page() -> FileResponse:
+        return FileResponse(LOGIN_HTML, media_type="text/html")
+
+    @app.post("/connexion", include_in_schema=False)
+    async def login(request: Request) -> RedirectResponse:
+        body = await request.body()
+        form = parse_qs(body.decode("utf-8", "replace")) if len(body) <= 4096 else {}
+        user_id = form.get("user_id", [""])[0].strip()
+        password = form.get("password", [""])[0]
+        throttle, users = app.state.throttle, app.state.users
+        user = users.get(user_id) if user_id else None
+        if throttle.locked(user_id) or user is None or user.disabled or not user.password_hash \
+                or not verify_password(password, user.password_hash):
+            if user_id:
+                throttle.failed(user_id)
+            return RedirectResponse("/connexion?erreur=1", status_code=status.HTTP_303_SEE_OTHER)
+        throttle.succeeded(user_id)
+        response = RedirectResponse("/recherche", status_code=status.HTTP_303_SEE_OTHER)
+        response.set_cookie("session", app.state.sessions.create(user.user_id), httponly=True,
+                            samesite="strict", path="/", secure=request.url.scheme == "https")
+        return response
+
+    @app.post("/deconnexion", include_in_schema=False)
+    def logout(request: Request) -> RedirectResponse:
+        token = request.cookies.get("session")
+        if token:
+            app.state.sessions.delete(token)
+        response = RedirectResponse("/connexion", status_code=status.HTTP_303_SEE_OTHER)
+        response.delete_cookie("session", path="/", httponly=True, samesite="strict")
+        return response
+
+    @app.get("/v1/me", response_model=MeResponse, tags=["ops"])
+    def me(response: Response, identity: Identity = Depends(get_identity)) -> MeResponse:
+        response.headers["Cache-Control"] = NO_STORE
+        return MeResponse(user_id=identity.user_id, display_name=identity.display_name, role=identity.role)
 
     @app.get("/healthz", response_model=HealthResponse, tags=["ops"])
     def healthz() -> HealthResponse:

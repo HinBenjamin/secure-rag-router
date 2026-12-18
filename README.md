@@ -72,7 +72,21 @@ Les prix par défaut sont indicatifs et doivent être alignés sur la grille tar
 | `interne` | `demo-interne-key` | `public`, `interne` |
 | `admin` | `demo-admin-key` | `public`, `interne`, `admin` |
 
-Ces clés sont fictives et stockées en clair pour la démo. Le rôle est résolu côté serveur depuis la clé ; le client ne peut pas le fournir dans le body.
+Ces clés sont fictives et stockées en clair pour la démo, les tests et l'évaluation. Le rôle est résolu côté serveur depuis la clé ; le client ne peut pas le fournir dans le body.
+
+## Comptes individuels (recherche documentaire)
+
+La page `/recherche` demande une connexion (`/connexion`). Chaque compte est dans le fichier `USERS_PATH` (défaut `data/users.json`) avec un mot de passe haché (scrypt) ; **le fichier de production n'a aucune clé API** et ne se commite pas.
+
+```bash
+USERS_PATH=/srv/veille/users.json python -m src.core.accounts add cmorel --role interne --name "Claire Morel"
+USERS_PATH=/srv/veille/users.json python -m src.core.accounts reset cmorel     # nouveau mot de passe
+USERS_PATH=/srv/veille/users.json python -m src.core.accounts disable cmorel   # effet immédiat, session ouverte comprise
+```
+
+- Mot de passe demandé deux fois, 12 caractères minimum, jamais affiché ni journalisé.
+- Session : cookie `HttpOnly`, `SameSite=Strict` (`Secure` en HTTPS), fermée après 8 h sans activité ; un redémarrage du service déconnecte tout le monde.
+- 5 échecs de connexion bloquent le compte 15 minutes. Message unique : « Identifiant ou mot de passe incorrect. »
 
 ## Exemple
 

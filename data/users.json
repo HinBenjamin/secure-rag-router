@@ -1,19 +1,22 @@
 {
   "users": [
     {
-      "api_key": "demo-public-key",
       "user_id": "usr_public_demo",
-      "role": "public"
+      "display_name": "Démo public",
+      "role": "public",
+      "api_key": "demo-public-key"
     },
     {
-      "api_key": "demo-interne-key",
       "user_id": "usr_interne_demo",
-      "role": "interne"
+      "display_name": "Démo interne",
+      "role": "interne",
+      "api_key": "demo-interne-key"
     },
     {
-      "api_key": "demo-admin-key",
       "user_id": "usr_admin_demo",
-      "role": "admin"
+      "display_name": "Démo direction",
+      "role": "admin",
+      "api_key": "demo-admin-key"
     }
   ]
 }
