@@ -2,6 +2,7 @@ import json
 import os
 import time
 from collections.abc import Callable
+from typing import TypeVar
 from pathlib import Path
 from time import perf_counter
 from urllib.parse import parse_qs
@@ -44,6 +45,7 @@ from src.core.security import (
     redact_pii,
     session_identity,
 )
+from src.core.access_log import AccessLog, resolve_access_log_path
 from src.core.accounts import UserStore, resolve_users_path, verify_password
 from src.core.sessions import LoginThrottle, SessionStore
 from src.core.telemetry import (
@@ -66,6 +68,7 @@ SEARCH_HTML = Path(__file__).resolve().parent / "static" / "search.html"
 LOGIN_HTML = Path(__file__).resolve().parent / "static" / "login.html"
 # Access depends on the X-API-Key header, which shared caches do not key on.
 NO_STORE = "private, no-store"
+T = TypeVar("T")
 
 
 def resolve_llm_max_classification() -> Role:
@@ -124,6 +127,7 @@ def create_app(
     app.state.users = UserStore(users_path or resolve_users_path())
     app.state.sessions = SessionStore(now=now)
     app.state.throttle = LoginThrottle(now=now)
+    journal = AccessLog(resolve_access_log_path())
 
     @app.get("/", include_in_schema=False)
     def demo_page() -> FileResponse:
@@ -151,8 +155,11 @@ def create_app(
                 or not verify_password(password, user.password_hash):
             if user_id:
                 throttle.failed(user_id)
+            # a mistyped password may sit in the id field: only known ids are written
+            journal.record("login_failed", user.user_id if user else "inconnu", user.role.value if user else None)
             return RedirectResponse("/connexion?erreur=1", status_code=status.HTTP_303_SEE_OTHER)
         throttle.succeeded(user_id)
+        journal.record("login_ok", user.user_id, user.role.value)
         response = RedirectResponse("/recherche", status_code=status.HTTP_303_SEE_OTHER)
         response.set_cookie("session", app.state.sessions.create(user.user_id), httponly=True,
                             samesite="strict", path="/", secure=request.url.scheme == "https")
@@ -161,6 +168,9 @@ def create_app(
     @app.post("/deconnexion", include_in_schema=False)
     def logout(request: Request) -> RedirectResponse:
         token = request.cookies.get("session")
+        identity = session_identity(request)
+        if identity is not None:
+            journal.record("logout", identity.user_id, identity.role.value)
         if token:
             app.state.sessions.delete(token)
         response = RedirectResponse("/connexion", status_code=status.HTTP_303_SEE_OTHER)
@@ -250,10 +260,22 @@ def create_app(
         file: str, response: Response, identity: Identity = Depends(get_identity)
     ) -> DocumentInfo:
         response.headers["Cache-Control"] = NO_STORE
-        return _document_or_404(file, identity.role)
+        return _logged("fiche", file, identity, lambda: _document_or_404(file, identity.role))
 
     @app.get("/v1/documents/{file}/pdf", tags=["documents"])
     def document_pdf(file: str, identity: Identity = Depends(get_identity)) -> FileResponse:
+        return _logged("pdf", file, identity, lambda: _pdf_response(file, identity))
+
+    def _logged(event: str, file: str, identity: Identity, serve: Callable[[], T]) -> T:
+        try:
+            result = serve()
+        except HTTPException as error:
+            journal.record(event, identity.user_id, identity.role.value, file, error.status_code)
+            raise
+        journal.record(event, identity.user_id, identity.role.value, file, 200)
+        return result
+
+    def _pdf_response(file: str, identity: Identity) -> FileResponse:
         document = _document_or_404(file, identity.role)
         if pdf_dir is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document introuvable")
