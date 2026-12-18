@@ -106,6 +106,7 @@ class SearchHit(BaseModel):
     highlights: list[tuple[int, int]] = Field(
         default_factory=list, description="Positions (début, fin) des termes dans l'extrait."
     )
+    warning: str | None = Field(default=None, description="« tableau_a_verifier » : tableau douteux.")
 
 
 class SearchResponse(BaseModel):
@@ -116,6 +117,16 @@ class SearchResponse(BaseModel):
     total: int = Field(ge=0)
     offset: int = Field(ge=0)
     hits: list[SearchHit]
+
+
+class StatusResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    available: bool
+    updated_at: str | None = None
+    documents: int | None = None
+    rejected_count: int = 0
+    rejected_files: list[str] = Field(default_factory=list, description="Rôle admin uniquement.")
 
 
 class HealthResponse(BaseModel):

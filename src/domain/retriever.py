@@ -51,6 +51,7 @@ class Document(BaseModel):
     content: str = Field(min_length=1, max_length=10_000)
     source: str = Field(min_length=1, max_length=200)
     updated_at: str = Field(min_length=1, max_length=20)
+    warning: str | None = Field(default=None, max_length=200)
 
 
 @dataclass(frozen=True)
@@ -61,6 +62,7 @@ class RetrievedPassage:
     classification: Role
     source: str
     score: float
+    warning: str | None = None
 
 
 def split_source(source: str) -> tuple[str, int]:
@@ -169,6 +171,7 @@ class Retriever:
                 classification=document.classification,
                 source=document.source,
                 score=1.0,
+                warning=document.warning,
             )
             for document in matches
         ]
@@ -216,6 +219,7 @@ class Retriever:
                 classification=document.classification,
                 source=document.source,
                 score=round(score / best_score, 6),
+                warning=document.warning,
             )
             for score, document in top
         ]

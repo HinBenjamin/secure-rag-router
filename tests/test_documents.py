@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+from urllib.parse import quote
+
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
@@ -17,6 +19,7 @@ DOCUMENTS = [
     ("int.pdf", "interne", "2022-SA-0002", "Conclusion interne."),
     ("adm.pdf", "admin", "2023-SA-0003", "Conclusion direction."),
 ]
+SPACED = "Avis Anses Été 2023 (copie).pdf"
 
 
 def _jsonl(path: Path, rows: list[dict]) -> Path:
@@ -40,6 +43,7 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
             for file, classification, _, _ in DOCUMENTS
         ],
     )
+    documents_rows = [(SPACED, "public", "2023-SA-0004", "Conclusion.")]
     documents = _jsonl(
         tmp_path / "documents.jsonl",
         [
@@ -51,12 +55,12 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
                 "classification": classification,
                 "conclusions": conclusions,
             }
-            for file, classification, saisine, conclusions in DOCUMENTS
+            for file, classification, saisine, conclusions in DOCUMENTS + documents_rows
         ],
     )
     pdf_dir = tmp_path / "pdf"
     pdf_dir.mkdir()
-    for file, _, _, _ in DOCUMENTS:
+    for file, _, _, _ in DOCUMENTS + documents_rows:
         (pdf_dir / file).write_bytes(b"%PDF-1.4 test " + file.encode())
     (tmp_path / "secret.txt").write_text("secret", encoding="utf-8")
     monkeypatch.setenv("CORPUS_PATH", str(corpus))
@@ -129,3 +133,8 @@ def test_document_info_rejects_path_in_file(file: str) -> None:
 def test_fiche_and_pdf_are_never_cached(setup: TestClient) -> None:
     for path in ("/v1/documents/adm.pdf", "/v1/documents/adm.pdf/pdf"):
         assert setup.get(path, headers=ADMIN).headers.get("cache-control") == "private, no-store"
+
+
+def test_pdf_with_spaced_accented_name_opens(setup: TestClient) -> None:
+    response = setup.get("/v1/documents/" + quote(SPACED) + "/pdf", headers=ADMIN)
+    assert response.status_code == 200 and response.content.startswith(b"%PDF")

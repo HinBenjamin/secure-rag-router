@@ -1011,3 +1011,33 @@ def test_live_benchmark_requires_llm_key() -> None:
     assert TEST_SETTINGS.api_key is None
     with pytest.raises(RuntimeError, match="LLM_API_KEY"):
         run_benchmark(mode="live", settings=TEST_SETTINGS)
+
+
+@pytest.fixture
+def status_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    status_file = tmp_path / "status.json"
+    status_file.write_text(json.dumps({
+        "updated_at": "2026-12-19T02:00:00+01:00", "published": True, "documents": 41,
+        "rejected": [{"file": "casse.pdf", "reason": "PDF illisible"}], "warnings": 2,
+    }), encoding="utf-8")
+    monkeypatch.setenv("STATUS_PATH", str(status_file))
+    return TestClient(create_app())
+
+
+def test_status_hides_rejected_names_below_admin(status_client: TestClient) -> None:
+    assert status_client.get("/v1/status", headers=INTERNE_HEADERS).json() == {
+        "available": True, "updated_at": "2026-12-19T02:00:00+01:00", "documents": 41,
+        "rejected_count": 1, "rejected_files": [],
+    }
+    assert status_client.get("/v1/status", headers=ADMIN_HEADERS).json()["rejected_files"] == ["casse.pdf"]
+
+
+def test_status_is_read_at_each_request(status_client: TestClient, tmp_path: Path) -> None:
+    (tmp_path / "status.json").write_text("{pas du json", encoding="utf-8")
+    assert status_client.get("/v1/status", headers=PUBLIC_HEADERS).json()["available"] is False
+
+
+def test_status_without_file_is_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("STATUS_PATH", raising=False)
+    body = TestClient(create_app()).get("/v1/status", headers=PUBLIC_HEADERS).json()
+    assert body == {"available": False, "updated_at": None, "documents": None, "rejected_count": 0, "rejected_files": []}

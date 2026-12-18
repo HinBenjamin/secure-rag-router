@@ -56,6 +56,7 @@ def _search_corpus(path: Path) -> Path:
             "classification": "public",
             "content": f"Glyphosate : page {page}."
             + (" LMR 0,05 mg/kg." if page == 3 else ""),
+            **({"warning": "tableau_a_verifier"} if page == 3 else {}),
         }
         for page in range(12, 0, -1)  # written out of order on purpose
     ] + [
@@ -200,3 +201,16 @@ def test_match_all_keeps_reading_order_within_a_page() -> None:
         _doc(f"a-p1-c{n}", "public", "glyphosate", "a.pdf#page=1") for n in (2, 10)
     ])
     assert _ids(retriever, "glyphosate") == ["a-p1-c2", "a-p1-c10"]
+
+
+def test_old_corpus_without_warning_still_loads(tmp_path: Path) -> None:
+    line = {"doc_id": "a-p1-c1", "title": "A", "classification": "public", "content": "Glyphosate.",
+            "source": "a.pdf#page=1", "updated_at": "2023"}
+    (tmp_path / "c.jsonl").write_text(json.dumps(line) + "\n", encoding="utf-8")
+    assert Retriever.from_jsonl(tmp_path / "c.jsonl").match_all("glyphosate", Role.PUBLIC)[0].warning is None
+
+
+def test_hit_carries_table_warning(search_client: TestClient) -> None:
+    hits = _search(search_client, "LMR").json()["hits"]
+    assert hits[0]["warning"] == "tableau_a_verifier"
+    assert _search(search_client, "glyphosate page 12").json()["hits"][0]["warning"] is None

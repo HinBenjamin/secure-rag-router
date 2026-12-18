@@ -40,6 +40,7 @@
     .avis h2 { font-size: 1.1rem; margin: 0; }
     .meta { color: var(--muted); font-size: 0.9rem; margin: 2px 0 12px; display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; }
     .badge { font-size: 0.8rem; padding: 1px 8px; border-radius: 999px; background: var(--accent-wash); color: var(--accent); }
+    .warn { display: block; color: #8a4b00; font-size: 0.8rem; margin-top: 4px; }
     .page { border-top: 1px solid var(--line); padding: 12px 0 0; margin-top: 12px; display: grid; grid-template-columns: 110px 1fr; gap: 12px; }
     .page-ref { font-weight: 600; }
     .extract { margin: 0; white-space: pre-wrap; }
@@ -55,6 +56,7 @@
 <body>
 <main>
   <h1>Recherche dans les avis</h1>
+  <p class="meta" id="update" hidden></p>
   <p class="lead">Trouve toutes les pages qui contiennent les termes cherchés, avec l'extrait exact et un lien vers le PDF.</p>
 
   <form id="search-form" method="post">
@@ -198,7 +200,10 @@
         ref.type = "button";
         ref.title = "Ouvrir le PDF à cette page";
         ref.onclick = function () { openPdf(hit.file, hit.page); };
-        row.append(ref, highlighted(hit.extract, hit.highlights));
+        var cell = el("div");
+        cell.append(ref);
+        if (hit.warning === "tableau_a_verifier") cell.append(el("span", "warn", "Tableau à vérifier sur le PDF"));
+        row.append(cell, highlighted(hit.extract, hit.highlights));
         groupFor(hit).append(row);
       });
       current.shown += body.hits.length;
@@ -233,6 +238,29 @@
         showError("Le service de recherche ne répond pas.");
       }
     }
+
+    async function loadStatus() {
+      var line = document.getElementById("update");
+      try {
+        var response = await fetch("/v1/status", { headers: headers() });
+        var st = await response.json();
+        if (!response.ok || !st.available) { line.hidden = true; return; }
+        var d = st.updated_at || "";  // ISO local time: read the digits, no time zone conversion
+        var text = d ? "Mise à jour du " + d.slice(8, 10) + "/" + d.slice(5, 7) + " à " + d.slice(11, 16)
+          + " · " + st.documents + " avis" : "Dernière mise à jour en échec (voir avec la DSI)";
+        if (st.rejected_count > 0) {
+          text += " · " + st.rejected_count + (st.rejected_count > 1 ? " avis non intégrés" : " avis non intégré")
+            + (st.rejected_files.length ? " : " + st.rejected_files.join(", ") : " (voir avec la DSI)");
+        }
+        line.textContent = text;
+        line.hidden = false;
+      } catch (e) {
+        line.hidden = true;
+      }
+    }
+
+    form.querySelectorAll('input[name="role"]').forEach(function (radio) { radio.addEventListener("change", loadStatus); });
+    loadStatus();
 
     form.addEventListener("submit", function (event) {
       event.preventDefault();
