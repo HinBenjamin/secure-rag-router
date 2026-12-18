@@ -95,3 +95,14 @@ def log_query_failed(
     if error_status is not None:
         fields["error_status"] = error_status
     return _emit("error", "query.failed", fields)
+
+
+def log_search_completed(
+    *, request_id: str, role: str, total: int, latency_ms: float
+) -> dict[str, Any]:
+    # The query text is never logged.
+    return _emit(
+        "info",
+        "search.completed",
+        {"request_id": request_id, "role": role, "total": total, "latency_ms": latency_ms},
+    )

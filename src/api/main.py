@@ -1,19 +1,24 @@
+import os
+from pathlib import Path
 from time import perf_counter
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Response, status
+from fastapi.responses import FileResponse
 
 from src.api.schemas import (
     HealthResponse,
     QueryRequest,
     QueryResponse,
     RoutingInfo,
+    SearchHit,
+    SearchRequest,
+    SearchResponse,
     SecurityInfo,
     Source,
     UsageInfo,
 )
 from src.core.router import (
-    PROMPT_VERSION,
     ModelAPIError,
     ModelGateway,
     ModelNotConfiguredError,
@@ -22,12 +27,44 @@ from src.core.router import (
     RouterSettings,
     build_gateway,
     load_system_prompt,
+    resolve_prompt_version,
 )
-from src.core.security import Identity, PIIType, get_identity, redact_pii
-from src.core.telemetry import log_query_completed, log_query_failed
-from src.domain.retriever import Retriever
+from src.core.security import (
+    Identity,
+    PIIType,
+    Role,
+    can_access,
+    get_identity,
+    redact_pii,
+)
+from src.core.telemetry import (
+    log_query_completed,
+    log_query_failed,
+    log_search_completed,
+)
+from src.domain.documents import (
+    DocumentIndex,
+    DocumentInfo,
+    resolve_documents_path,
+    resolve_pdf_dir,
+)
+from src.domain.extract import make_extract, query_terms
+from src.domain.retriever import Retriever, resolve_corpus_path, split_source
 
 APP_VERSION = "0.3.0"
+INDEX_HTML = Path(__file__).resolve().parent / "static" / "index.html"
+SEARCH_HTML = Path(__file__).resolve().parent / "static" / "search.html"
+# Access depends on the X-API-Key header, which shared caches do not key on.
+NO_STORE = "private, no-store"
+
+
+def resolve_llm_max_classification() -> Role:
+    """Highest document classification that may be sent to the LLM."""
+    value = (os.getenv("LLM_MAX_CLASSIFICATION") or "").strip() or Role.ADMIN.value
+    try:
+        return Role(value)
+    except ValueError:
+        raise ValueError(f"invalid LLM_MAX_CLASSIFICATION: {value!r}") from None
 
 
 def _elapsed_ms(started: float) -> float:
@@ -42,14 +79,27 @@ def create_app(
     resolved_gateway = (
         gateway if gateway is not None else build_gateway(resolved_settings)
     )
+    prompt_version = resolve_prompt_version()
     router = Router(
         gateway=resolved_gateway,
         small=resolved_settings.small,
         large=resolved_settings.large,
-        system_prompt=load_system_prompt(),
-        prompt_version=PROMPT_VERSION,
+        system_prompt=load_system_prompt(prompt_version),
+        prompt_version=prompt_version,
     )
-    retriever = Retriever.from_jsonl()
+    llm_max_classification = resolve_llm_max_classification()
+    retriever = Retriever.from_jsonl(resolve_corpus_path())
+    documents_path = resolve_documents_path()
+    documents = (
+        DocumentIndex.from_jsonl(documents_path) if documents_path else DocumentIndex([])
+    )
+    pdf_dir = resolve_pdf_dir()
+
+    def _document_or_404(file: str, role: Role) -> DocumentInfo:
+        document = documents.get(file, role)
+        if document is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document introuvable")
+        return document
 
     app = FastAPI(
         title="Secure RAG Router",
@@ -60,9 +110,83 @@ def create_app(
         ),
     )
 
+    @app.get("/", include_in_schema=False)
+    def demo_page() -> FileResponse:
+        return FileResponse(INDEX_HTML, media_type="text/html")
+
+    @app.get("/recherche", include_in_schema=False)
+    def search_page() -> FileResponse:
+        return FileResponse(SEARCH_HTML, media_type="text/html")
+
     @app.get("/healthz", response_model=HealthResponse, tags=["ops"])
     def healthz() -> HealthResponse:
         return HealthResponse(status="ok", version=app.version)
+
+    @app.post("/v1/search", response_model=SearchResponse, tags=["search"])
+    def search(
+        payload: SearchRequest,
+        response: Response,
+        identity: Identity = Depends(get_identity),
+    ) -> SearchResponse:
+        request_id = uuid4().hex
+        started = perf_counter()
+        terms = query_terms(payload.query)
+        if not terms:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="La requête ne contient aucun terme cherchable.",
+            )
+        matches = retriever.match_all(payload.query, identity.role)
+        hits: list[SearchHit] = []
+        for match in matches[payload.offset : payload.offset + payload.limit]:
+            file, page = split_source(match.source)
+            extract, highlights = make_extract(match.content, terms)
+            document = documents.get(file, identity.role)
+            hits.append(
+                SearchHit(
+                    doc_id=match.doc_id,
+                    title=match.title,
+                    classification=match.classification,
+                    file=file,
+                    page=page,
+                    saisine=document.saisine if document else None,
+                    published_at=document.published_at if document else None,
+                    extract=extract,
+                    highlights=highlights,
+                )
+            )
+        log_search_completed(
+            request_id=request_id,
+            role=identity.role.value,
+            total=len(matches),
+            latency_ms=_elapsed_ms(started),
+        )
+        response.headers["X-Request-ID"] = request_id
+        return SearchResponse(
+            request_id=request_id,
+            role=identity.role,
+            total=len(matches),
+            offset=payload.offset,
+            hits=hits,
+        )
+
+    @app.get("/v1/documents/{file}", response_model=DocumentInfo, tags=["documents"])
+    def document_fiche(
+        file: str, response: Response, identity: Identity = Depends(get_identity)
+    ) -> DocumentInfo:
+        response.headers["Cache-Control"] = NO_STORE
+        return _document_or_404(file, identity.role)
+
+    @app.get("/v1/documents/{file}/pdf", tags=["documents"])
+    def document_pdf(file: str, identity: Identity = Depends(get_identity)) -> FileResponse:
+        document = _document_or_404(file, identity.role)
+        if pdf_dir is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document introuvable")
+        root = pdf_dir.resolve()
+        path = (root / document.file).resolve()
+        if path.parent != root or not path.is_file():
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document introuvable")
+        return FileResponse(path, media_type="application/pdf", headers={"Cache-Control": NO_STORE})
 
     @app.post("/v1/query", response_model=QueryResponse, tags=["rag"])
     def query(
@@ -74,7 +198,13 @@ def create_app(
         started = perf_counter()
 
         redacted_question = redact_pii(payload.question)
-        hits = retriever.search(redacted_question.text, identity.role, payload.top_k)
+        # Passages above the LLM cap are never retrieved for the prompt.
+        llm_role = (
+            identity.role
+            if can_access(llm_max_classification, identity.role)
+            else llm_max_classification
+        )
+        hits = retriever.search(redacted_question.text, llm_role, payload.top_k)
         redaction_count = redacted_question.count
         redacted_types = set(redacted_question.types)
 
@@ -100,6 +230,7 @@ def create_app(
                     title=hit.title,
                     classification=hit.classification,
                     score=hit.score,
+                    source=hit.source,
                 )
             )
 

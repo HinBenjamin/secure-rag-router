@@ -53,11 +53,23 @@ _IBAN_PATTERN = re.compile(
     r"\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){3,7}(?:[ ]?[A-Z0-9]{1,4})?\b",
     re.IGNORECASE,
 )
-_CARD_PATTERN = re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)")
+# Card: contiguous digits or 4-digit groups only, so numeric table rows
+# ("0 5 10 20 50 100") are not taken for card numbers.
+# shortcut: Amex 4-6-5 grouping no longer matched, add it if card PII matters.
+_CARD_PATTERN = re.compile(
+    r"(?<!\d)(?:\d{13,19}|\d{4}(?:[ -]\d{4}){2}[ -]\d{1,7})(?!\d)"
+)
 _PHONE_PATTERN = re.compile(
     r"(?<!\w)(?:(?:\+33|0033)[\s.-]?\(?0?\)?|0)[1-9](?:[\s.-]?\d{2}){4}(?!\w)"
 )
-_IPV4_PATTERN = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\d|\.\d)")
+# IPv4: skip dotted numbers after a Markdown heading mark or "section" / "§":
+# those are document section numbers ("3.2.1.4").
+# shortcut: a bare "3.2.1.4 Titre" line is still masked (an IP can open a line
+# too); revisit if the real corpus shows many such headings.
+_IPV4_PATTERN = re.compile(
+    r"(?<![\d.])(?<!# )(?<![Ss]ection )(?<!§ )(?<!§)"
+    r"(?:\d{1,3}\.){3}\d{1,3}(?!\d|\.\d)"
+)
 
 
 def _valid_card(value: str) -> bool:

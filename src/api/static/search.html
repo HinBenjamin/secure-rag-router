@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Recherche dans les avis</title>
+  <style>
+    :root {
+      --bg: #f4f5f1;
+      --surface: #ffffff;
+      --ink: #17211c;
+      --muted: #56635c;
+      --line: #d9ddd4;
+      --accent: #0f5c45;
+      --accent-wash: #e9f2ec;
+      --mark: #fde68a;
+      --danger: #7a1d15;
+      --danger-bg: #fbebe8;
+      --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 var(--sans); }
+    main { max-width: 880px; margin: 0 auto; padding: 32px 20px 64px; }
+    h1 { font-size: 1.6rem; margin: 0 0 4px; }
+    .lead { color: var(--muted); margin: 0 0 24px; }
+    form { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+    fieldset { border: 0; padding: 0; margin: 0 0 16px; display: flex; flex-wrap: wrap; gap: 8px 20px; }
+    legend { font-weight: 600; margin-bottom: 6px; padding: 0; }
+    .search-row { display: flex; gap: 10px; }
+    label[for="q"] { display: block; font-weight: 600; margin-bottom: 6px; }
+    input[type="search"] { flex: 1; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+    button { font: inherit; border-radius: 8px; padding: 10px 16px; cursor: pointer; border: 1px solid var(--accent); }
+    .primary { background: var(--accent); color: #fff; }
+    .link { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; }
+    .hint { color: var(--muted); font-size: 0.9rem; margin: 8px 0 0; }
+    #status { margin: 24px 0 12px; font-weight: 600; }
+    .error { background: var(--danger-bg); color: var(--danger); padding: 12px 16px; border-radius: 8px; }
+    .avis { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px 20px; margin-bottom: 16px; }
+    .avis h2 { font-size: 1.1rem; margin: 0; }
+    .meta { color: var(--muted); font-size: 0.9rem; margin: 2px 0 12px; display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; }
+    .badge { font-size: 0.8rem; padding: 1px 8px; border-radius: 999px; background: var(--accent-wash); color: var(--accent); }
+    .page { border-top: 1px solid var(--line); padding: 12px 0 0; margin-top: 12px; display: grid; grid-template-columns: 110px 1fr; gap: 12px; }
+    .page-ref { font-weight: 600; }
+    .extract { margin: 0; white-space: pre-wrap; }
+    mark { background: var(--mark); padding: 0 1px; }
+    #more { margin-top: 8px; }
+    dialog { max-width: 720px; width: calc(100% - 40px); border: 1px solid var(--line); border-radius: 12px; padding: 24px; }
+    dialog::backdrop { background: rgba(23, 33, 28, 0.4); }
+    .conclusions { white-space: pre-wrap; background: var(--bg); padding: 12px 16px; border-radius: 8px; max-height: 50vh; overflow: auto; }
+    .dialog-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; }
+    @media (max-width: 600px) { .page { grid-template-columns: 1fr; } .search-row { flex-direction: column; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Recherche dans les avis</h1>
+  <p class="lead">Trouve toutes les pages qui contiennent les termes cherchés, avec l'extrait exact et un lien vers le PDF.</p>
+
+  <form id="search-form" method="post">
+    <fieldset>
+      <legend>Profil (démonstration)</legend>
+      <label><input type="radio" name="role" value="public"> Conseiller terrain</label>
+      <label><input type="radio" name="role" value="interne" checked> Chargé de veille</label>
+      <label><input type="radio" name="role" value="admin"> Direction</label>
+    </fieldset>
+    <label for="q">Termes à chercher</label>
+    <div class="search-row">
+      <input type="search" id="q" name="q" required minlength="2" maxlength="200" autocomplete="off" placeholder="glyphosate LMR, 94-75-7, 2021-SA-0123…">
+      <button class="primary" type="submit">Rechercher</button>
+    </div>
+    <p class="hint">Tous les termes doivent figurer sur la même page. Majuscules et accents sont ignorés.</p>
+  </form>
+
+  <p id="status" role="status" aria-live="polite"></p>
+  <div id="results"></div>
+  <button id="more" type="button" hidden>Afficher les résultats suivants</button>
+
+  <dialog id="fiche" aria-labelledby="fiche-title">
+    <h2 id="fiche-title"></h2>
+    <p class="meta" id="fiche-meta"></p>
+    <h3>Conclusions et recommandations</h3>
+    <div class="conclusions" id="fiche-conclusions"></div>
+    <div class="dialog-actions">
+      <button type="button" id="fiche-pdf">Ouvrir le PDF</button>
+      <button type="button" class="primary" id="fiche-close">Fermer</button>
+    </div>
+  </dialog>
+</main>
+
+<script>
+  (function () {
+    "use strict";
+    var KEYS = { public: "demo-public-key", interne: "demo-interne-key", admin: "demo-admin-key" };
+    var LABELS = { public: "Public", interne: "Interne", admin: "Direction" };
+    var PAGE_SIZE = 50;
+    var form = document.getElementById("search-form");
+    var input = document.getElementById("q");
+    var statusEl = document.getElementById("status");
+    var results = document.getElementById("results");
+    var more = document.getElementById("more");
+    var dialog = document.getElementById("fiche");
+    var current = { query: "", offset: 0, total: 0, shown: 0, groups: {} };
+
+    function el(tag, className, text) {
+      var node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+
+    function headers() {
+      var role = form.querySelector('input[name="role"]:checked').value;
+      return { "Content-Type": "application/json", "X-API-Key": KEYS[role] };
+    }
+
+    function avisTitle(title) {
+      return title.split(" — ")[0];
+    }
+
+    function highlighted(text, spans) {
+      var p = el("p", "extract");
+      var cursor = 0;
+      spans.forEach(function (span) {
+        if (span[0] < cursor) return;
+        p.append(document.createTextNode(text.slice(cursor, span[0])));
+        p.append(el("mark", null, text.slice(span[0], span[1])));
+        cursor = span[1];
+      });
+      p.append(document.createTextNode(text.slice(cursor)));
+      return p;
+    }
+
+    function showError(message) {
+      results.replaceChildren(el("p", "error", message));
+      statusEl.textContent = "";
+      more.hidden = true;
+    }
+
+    async function openPdf(file, page) {
+      // Open the tab now, while the click still counts as a user action.
+      var tab = window.open("", "_blank");
+      if (!tab) {
+        showError("Votre navigateur a bloqué l'ouverture du PDF. Autorisez les fenêtres pop-up pour ce site, puis réessayez.");
+        return;
+      }
+      try {
+        var response = await fetch("/v1/documents/" + encodeURIComponent(file) + "/pdf", { headers: headers() });
+        if (!response.ok) throw new Error();
+        var url = URL.createObjectURL(await response.blob());
+        var target = url + (page ? "#page=" + page : "");
+        tab.location.href = target;
+      } catch (e) {
+        tab.close();
+        showError("Ce document n'est pas disponible pour votre profil.");
+      }
+    }
+
+    async function openFiche(file) {
+      var response = await fetch("/v1/documents/" + encodeURIComponent(file), { headers: headers() });
+      if (!response.ok) { showError("La fiche de cet avis n'est pas disponible pour votre profil."); return; }
+      var doc = await response.json();
+      document.getElementById("fiche-title").textContent = doc.title;
+      var meta = document.getElementById("fiche-meta");
+      meta.replaceChildren(
+        el("span", null, "Saisine " + (doc.saisine || "non renseignée")),
+        el("span", null, "Publié le " + doc.published_at),
+        el("span", "badge", LABELS[doc.classification] || doc.classification)
+      );
+      document.getElementById("fiche-conclusions").textContent =
+        doc.conclusions || "Section « Conclusions et recommandations » non trouvée dans ce document.";
+      document.getElementById("fiche-pdf").onclick = function () { openPdf(doc.file, 0); };
+      dialog.showModal();
+    }
+
+    function groupFor(hit) {
+      if (current.groups[hit.file]) return current.groups[hit.file];
+      var card = el("section", "avis");
+      card.append(el("h2", null, avisTitle(hit.title)));
+      var meta = el("p", "meta");
+      if (hit.saisine) meta.append(el("span", null, "Saisine " + hit.saisine));
+      if (hit.published_at) meta.append(el("span", null, "Publié le " + hit.published_at));
+      meta.append(el("span", "badge", LABELS[hit.classification] || hit.classification));
+      var fiche = el("button", "link", "Fiche de l'avis");
+      fiche.type = "button";
+      fiche.onclick = function () { openFiche(hit.file); };
+      meta.append(fiche);
+      card.append(meta);
+      results.append(card);
+      current.groups[hit.file] = card;
+      return card;
+    }
+
+    function render(body) {
+      body.hits.forEach(function (hit) {
+        var row = el("div", "page");
+        var ref = el("button", "link page-ref", hit.page ? "Page " + hit.page : "Ouvrir");
+        ref.type = "button";
+        ref.title = "Ouvrir le PDF à cette page";
+        ref.onclick = function () { openPdf(hit.file, hit.page); };
+        row.append(ref, highlighted(hit.extract, hit.highlights));
+        groupFor(hit).append(row);
+      });
+      current.shown += body.hits.length;
+      var avis = Object.keys(current.groups).length;
+      statusEl.textContent = current.total + (current.total > 1 ? " passages trouvés" : " passage trouvé")
+        + " dans " + avis + (avis > 1 ? " avis" : " avis")
+        + (current.shown < current.total ? " (" + current.shown + " affichés)" : "") + ".";
+      more.hidden = current.shown >= current.total;
+    }
+
+    async function run(offset) {
+      try {
+        var response = await fetch("/v1/search", {
+          method: "POST",
+          headers: headers(),
+          body: JSON.stringify({ query: current.query, offset: offset, limit: PAGE_SIZE })
+        });
+        if (response.status === 422) { showError("Saisissez au moins un terme significatif (pas seulement « le », « de »…)."); return; }
+        if (!response.ok) { showError("La recherche a échoué. Réessayez dans un instant."); return; }
+        var body = await response.json();
+        current.total = body.total;
+        if (body.total === 0) {
+          results.replaceChildren(el("p", null,
+            "Aucun résultat pour « " + current.query + " » dans les avis auxquels vous avez accès. "
+            + "Vérifiez l'orthographe, ou essayez un autre nom (nom commercial, numéro CAS)."));
+          statusEl.textContent = "";
+          more.hidden = true;
+          return;
+        }
+        render(body);
+      } catch (e) {
+        showError("Le service de recherche ne répond pas.");
+      }
+    }
+
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      current = { query: input.value.trim(), offset: 0, total: 0, shown: 0, groups: {} };
+      results.replaceChildren();
+      statusEl.textContent = "Recherche…";
+      run(0);
+    });
+    more.addEventListener("click", function () { run(current.shown); });
+    document.getElementById("fiche-close").addEventListener("click", function () { dialog.close(); });
+  })();
+</script>
+</body>
+</html>

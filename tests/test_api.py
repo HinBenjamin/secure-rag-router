@@ -137,6 +137,68 @@ def test_healthz() -> None:
     assert response.json() == {"status": "ok", "version": "0.3.0"}
 
 
+def test_demo_page_is_served_at_root() -> None:
+    response = client.get("/")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    html = response.text
+    assert '<html lang="fr">' in html
+    assert 'id="question"' in html
+    assert 'name="role"' in html
+    assert 'id="ask"' in html
+    assert "/v1/query" in html
+    assert "demo-public-key" in html
+    assert "demo-interne-key" in html
+    assert "demo-admin-key" in html
+    assert "/docs" in html
+
+
+def test_sources_expose_source_path() -> None:
+    scoped_client, _ = _make_client()
+    body = _query(
+        scoped_client, "Quels sont les horaires d'accueil ?", PUBLIC_HEADERS
+    ).json()
+    assert body["sources"][0]["source"] == "handbook/access.md"
+
+
+def test_corpus_path_env_selects_corpus(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    corpus = tmp_path / "corpus.jsonl"
+    corpus.write_text(
+        json.dumps(
+            {
+                "doc_id": "avis-test-p3-c1",
+                "title": "Avis test — Toxicité",
+                "classification": "public",
+                "content": "La DJA du glyphosate est de 0,5 mg/kg.",
+                "source": "avis-test.pdf#page=3",
+                "updated_at": "2023-05-01",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("CORPUS_PATH", str(corpus))
+    scoped_client, _ = _make_client()
+    body = _query(
+        scoped_client, "Quelle est la DJA du glyphosate ?", PUBLIC_HEADERS
+    ).json()
+    assert body["sources"][0]["source"] == "avis-test.pdf#page=3"
+
+
+def test_search_page_is_served() -> None:
+    response = client.get("/recherche")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    html = response.text
+    for marker in ('id="q"', "/v1/search", "/v1/documents/", 'name="role"', "Aucun résultat"):
+        assert marker in html
+    assert "pertinence" not in html.lower()
+    assert "innerHTML" not in html
+    assert '<form id="search-form" method="post"' in html  # no JS: query must not go into the URL
+
+
 def test_query_requires_api_key() -> None:
     response = client.post("/v1/query", json={"question": "Quels sont les horaires ?"})
     assert response.status_code == 401
@@ -166,6 +228,7 @@ def test_response_contract_for_each_role(api_key: str, role: str) -> None:
             "title": "Horaires et accès au siège",
             "classification": "public",
             "score": 1.0,
+            "source": "handbook/access.md",
         }
     ]
     assert body["routing"] == {
@@ -448,6 +511,25 @@ def test_admin_user_gets_admin_source() -> None:
     assert sources[0]["score"] == 1.0
 
 
+def test_llm_cap_public_keeps_admin_docs_out_of_prompt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("LLM_MAX_CLASSIFICATION", "public")
+    scoped_client, fake = _make_client()
+    response = _query(scoped_client, "Grille salariale 2026", ADMIN_HEADERS)
+    assert response.status_code == 200
+    assert "adm-" not in fake.calls[0][2]
+    assert all(
+        source["classification"] == "public" for source in response.json()["sources"]
+    )
+
+
+def test_invalid_llm_cap_fails_at_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LLM_MAX_CLASSIFICATION", "secret")
+    with pytest.raises(ValueError, match="LLM_MAX_CLASSIFICATION"):
+        create_app(gateway=FakeGateway(), settings=TEST_SETTINGS)
+
+
 def test_retriever_rbac_is_applied_before_scoring() -> None:
     scoped_client, _ = _make_client()
     question = "clé de déploiement infrastructure"
@@ -511,6 +593,25 @@ def test_system_prompt_v1_contains_guardrails() -> None:
     assert "doc_id" not in prompt.lower()
     with pytest.raises(ValueError):
         load_system_prompt("../v1")
+
+
+def test_system_prompt_v2_is_neutral_and_keeps_guardrails() -> None:
+    prompt = load_system_prompt("v2")
+    assert "atlas" not in prompt.lower()
+    assert "ignore" in prompt.lower()
+    assert "[REDACTED_" in prompt
+    assert "doc_id" not in prompt.lower()
+    assert "page" in prompt.lower()
+
+
+def test_prompt_version_env_selects_v2(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PROMPT_VERSION", "v2")
+    scoped_client, fake = _make_client()
+    body = _query(
+        scoped_client, "Quels sont les horaires d'accueil ?", PUBLIC_HEADERS
+    ).json()
+    assert body["routing"]["prompt_version"] == "v2"
+    assert fake.calls[0][1] == load_system_prompt("v2")
 
 
 def test_router_settings_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -709,6 +810,33 @@ def test_redact_pii_ignores_invalid_candidates_and_non_pii() -> None:
     assert result.count == 0
     assert result.types == ()
     assert result.text == raw
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Doses (mg/kg) : 0 5 10 20 50 100 200 6",
+        "## 3.2.1.4 Toxicité chronique",
+        "voir la section 3.2.1.4",
+        "voir § 3.2.1.4",
+        "LMR 0,05 mg/kg ; NOAEL 12,5 mg/kg pc/j",
+    ],
+)
+def test_redact_pii_keeps_scientific_values(text: str) -> None:
+    assert redact_pii(text).text == text
+
+
+@pytest.mark.parametrize(
+    ("text", "placeholder"),
+    [
+        ("carte 4111-1111-1111-1111", "[REDACTED_CARD]"),
+        ("carte 4111111111111111", "[REDACTED_CARD]"),
+        ("serveur 10.0.0.1 en panne", "[REDACTED_IP_ADDRESS]"),
+        ("203.0.113.42 est bloquée", "[REDACTED_IP_ADDRESS]"),
+    ],
+)
+def test_redact_pii_still_masks_real_pii(text: str, placeholder: str) -> None:
+    assert placeholder in redact_pii(text).text
 
 
 def test_retriever_filters_by_role_before_scoring() -> None:

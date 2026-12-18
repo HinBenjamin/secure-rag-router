@@ -38,6 +38,11 @@ class Source(BaseModel):
         le=1.0,
         description="Pertinence normalisée entre 0 et 1.",
     )
+    source: str = Field(
+        min_length=1,
+        max_length=200,
+        description="Emplacement du passage, par exemple fichier.pdf#page=12.",
+    )
 
 
 class RoutingInfo(BaseModel):
@@ -77,6 +82,40 @@ class QueryResponse(BaseModel):
     routing: RoutingInfo
     security: SecurityInfo
     usage: UsageInfo
+
+
+class SearchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    query: str = Field(min_length=2, max_length=200, description="Termes à chercher, tous requis.")
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=50, ge=1, le=50)
+
+
+class SearchHit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    doc_id: str
+    title: str
+    classification: Role
+    file: str
+    page: int = Field(ge=0)
+    saisine: str | None = None
+    published_at: str | None = None
+    extract: str = Field(description="Extrait recopié tel quel.")
+    highlights: list[tuple[int, int]] = Field(
+        default_factory=list, description="Positions (début, fin) des termes dans l'extrait."
+    )
+
+
+class SearchResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    request_id: str
+    role: Role
+    total: int = Field(ge=0)
+    offset: int = Field(ge=0)
+    hits: list[SearchHit]
 
 
 class HealthResponse(BaseModel):

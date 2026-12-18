@@ -1,0 +1,825 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Démo — Secure RAG Router</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f5c45'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='monospace' font-size='12' font-weight='700' fill='white'%3ESR%3C/text%3E%3C/svg%3E">
+  <meta name="description" content="Démo interactive : choisissez un rôle, posez une question, obtenez une réponse sourcée avec les données personnelles masquées.">
+  <style>
+    :root {
+      --bg: #eef0e9;
+      --surface: #fbfbf8;
+      --ink: #14201a;
+      --muted: #56635c;
+      --line: #d4d9ce;
+      --soft: #f2f4ee;
+      --accent: #0f5c45;
+      --accent-strong: #0a4634;
+      --accent-wash: #e9f2ec;
+      --amber: #8a5210;
+      --danger: #7a1d15;
+      --danger-bg: #fbebe8;
+      --danger-line: #e3b4ad;
+      --radius: 14px;
+      --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    html { -webkit-text-size-adjust: 100%; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(1100px 460px at 50% -180px, #dce6d9 0%, rgba(220, 230, 217, 0) 70%),
+        var(--bg);
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 16px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; }
+
+    .skip {
+      position: absolute;
+      left: -9999px;
+      top: 8px;
+      background: var(--ink);
+      color: #fff;
+      padding: 8px 12px;
+      border-radius: 8px;
+      z-index: 10;
+    }
+    .skip:focus { left: 8px; }
+
+    .topbar {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 18px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .brand-mark {
+      display: inline-grid;
+      place-items: center;
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      letter-spacing: 0.02em;
+    }
+
+    .topbar nav {
+      display: flex;
+      gap: 18px;
+      flex-wrap: wrap;
+      font-size: 0.86rem;
+      color: var(--muted);
+    }
+
+    .topbar nav a { text-decoration: none; border-bottom: 1px solid transparent; padding-bottom: 1px; }
+    .topbar nav a:hover { color: var(--ink); border-bottom-color: currentColor; }
+
+    main {
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 44px 24px 64px;
+    }
+
+    .eyebrow {
+      margin: 0 0 12px;
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(2.05rem, 5vw, 3.35rem);
+      line-height: 1.04;
+      letter-spacing: -0.035em;
+      font-weight: 750;
+      text-wrap: balance;
+    }
+
+    .lede {
+      margin: 18px 0 0;
+      max-width: 62ch;
+      color: var(--muted);
+      font-size: 1.04rem;
+      line-height: 1.6;
+    }
+
+    .composer {
+      margin-top: 28px;
+      padding: 24px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      box-shadow: 0 1px 2px rgba(20, 32, 26, 0.05), 0 18px 36px -26px rgba(20, 32, 26, 0.35);
+    }
+
+    fieldset { border: 0; margin: 0; padding: 0; }
+
+    legend, .field label {
+      display: block;
+      padding: 0;
+      margin-bottom: 8px;
+      font-size: 0.86rem;
+      font-weight: 650;
+    }
+
+    .role-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .role-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      padding: 10px 12px;
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .role-card input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    .role-card:has(input:checked) {
+      border-color: var(--accent);
+      background: var(--accent-wash);
+      box-shadow: inset 0 0 0 1px var(--accent);
+    }
+
+    .role-card:has(input:focus-visible) {
+      outline: 3px solid rgba(15, 92, 69, 0.35);
+      outline-offset: 2px;
+    }
+
+    .role-card:hover { border-color: #9fb3a4; }
+
+    .role-name { font-size: 0.92rem; font-weight: 650; }
+    .role-desc { font-size: 0.76rem; color: var(--muted); }
+
+    .field { margin-top: 20px; }
+
+    textarea {
+      display: block;
+      width: 100%;
+      min-height: 96px;
+      padding: 12px 14px;
+      resize: vertical;
+      background: #fff;
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      font: inherit;
+      font-size: 1rem;
+      line-height: 1.45;
+    }
+
+    textarea::placeholder { color: #8a958e; }
+
+    textarea:focus-visible {
+      outline: 3px solid rgba(15, 92, 69, 0.3);
+      outline-offset: 1px;
+      border-color: var(--accent);
+    }
+
+    .field-foot {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 6px;
+      font-size: 0.77rem;
+      color: var(--muted);
+    }
+
+    .count { font-family: var(--mono); white-space: nowrap; }
+
+    .examples {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-top: 16px;
+    }
+
+    .examples-label { font-size: 0.78rem; color: var(--muted); }
+
+    .chip {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 6px;
+      padding: 6px 11px;
+      background: var(--soft);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      color: var(--ink);
+      font: inherit;
+      font-size: 0.82rem;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .chip span {
+      font-family: var(--mono);
+      font-size: 0.65rem;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+
+    .chip:hover { border-color: var(--accent); background: var(--accent-wash); }
+    .chip:focus-visible { outline: 3px solid rgba(15, 92, 69, 0.35); outline-offset: 2px; }
+
+    .submit {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      width: 100%;
+      margin-top: 18px;
+      padding: 13px 18px;
+      border: 0;
+      border-radius: 10px;
+      background: var(--accent);
+      color: #fff;
+      font: inherit;
+      font-size: 1rem;
+      font-weight: 650;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.05s ease;
+    }
+
+    .submit:hover { background: var(--accent-strong); }
+    .submit:active { transform: translateY(1px); }
+    .submit:focus-visible { outline: 3px solid rgba(15, 92, 69, 0.4); outline-offset: 2px; }
+    .submit:disabled { opacity: 0.65; cursor: progress; }
+
+    .result { margin-top: 24px; }
+
+    .answer-card {
+      padding: 24px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-top: 3px solid var(--accent);
+      border-radius: var(--radius);
+      box-shadow: 0 14px 30px -24px rgba(20, 32, 26, 0.4);
+    }
+
+    .answer-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+
+    .answer-head .eyebrow { margin: 0; }
+
+    .role-pill {
+      padding: 3px 9px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: var(--soft);
+      font-family: var(--mono);
+      font-size: 0.68rem;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .role-pill.role-interne { color: var(--accent); border-color: #b9d1c1; }
+    .role-pill.role-admin { color: var(--amber); border-color: #e2c9a5; }
+
+    .answer-text {
+      margin: 0;
+      font-size: 1.04rem;
+      line-height: 1.62;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .sources { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+
+    .sources h2 {
+      margin: 0 0 10px;
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .source-list {
+      display: grid;
+      gap: 8px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .source {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 10px 12px;
+      background: var(--soft);
+      border: 1px solid #e1e5db;
+      border-radius: 10px;
+    }
+
+    .badge {
+      flex: none;
+      margin-top: 2px;
+      padding: 2px 7px;
+      border: 1px solid currentColor;
+      border-radius: 999px;
+      font-family: var(--mono);
+      font-size: 0.62rem;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .badge-interne { color: var(--accent); }
+    .badge-admin { color: var(--amber); }
+
+    .source-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+    .source-title { font-size: 0.92rem; font-weight: 600; }
+    .source-meta { font-family: var(--mono); font-size: 0.72rem; color: var(--muted); overflow-wrap: anywhere; }
+
+    .no-sources {
+      margin: 0;
+      padding: 12px 14px;
+      background: var(--soft);
+      border: 1px solid #e1e5db;
+      border-radius: 10px;
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+
+    .facts {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin: 12px 0 0;
+    }
+
+    .fact {
+      padding: 12px 14px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      min-width: 0;
+    }
+
+    .fact dt {
+      font-family: var(--mono);
+      font-size: 0.65rem;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .fact dd { margin: 4px 0 0; }
+    .fact-value { display: block; font-size: 0.9rem; font-weight: 650; overflow-wrap: anywhere; }
+    .fact-sub { display: block; margin-top: 2px; font-size: 0.76rem; color: var(--muted); overflow-wrap: anywhere; }
+
+    .tech {
+      margin-top: 10px;
+      padding: 12px 16px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+    }
+
+    .tech summary {
+      cursor: pointer;
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--muted);
+    }
+
+    .tech summary:hover { color: var(--ink); }
+    .tech summary:focus-visible { outline: 3px solid rgba(15, 92, 69, 0.35); outline-offset: 2px; border-radius: 4px; }
+
+    .tech-list { display: grid; gap: 6px; margin: 12px 0 2px; }
+    .tech-row { display: flex; justify-content: space-between; gap: 16px; font-size: 0.8rem; }
+    .tech-row dt { color: var(--muted); }
+    .tech-row dd { margin: 0; font-family: var(--mono); text-align: right; overflow-wrap: anywhere; }
+
+    .loading {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 16px 20px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    .spinner {
+      flex: none;
+      width: 16px;
+      height: 16px;
+      border: 2px solid #c4d1c7;
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .alert {
+      padding: 16px 18px;
+      background: var(--danger-bg);
+      border: 1px solid var(--danger-line);
+      border-radius: var(--radius);
+      color: var(--danger);
+    }
+
+    .alert strong { display: block; margin-bottom: 4px; font-size: 0.95rem; }
+    .alert p { margin: 0; font-size: 0.9rem; }
+
+    .foot {
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 0 24px 48px;
+      color: var(--muted);
+      font-size: 0.79rem;
+    }
+
+    .foot p { margin: 0; padding-top: 16px; border-top: 1px solid var(--line); }
+
+    @media (max-width: 680px) {
+      main { padding: 28px 16px 48px; }
+      .topbar { padding: 14px 16px; }
+      .composer, .answer-card { padding: 18px; }
+      .role-grid { grid-template-columns: 1fr; }
+      .role-card { flex-direction: row; align-items: baseline; gap: 8px; }
+      .facts { grid-template-columns: 1fr; }
+      .foot { padding: 0 16px 36px; }
+      .field-foot { flex-direction: column; gap: 2px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main">Aller au contenu</a>
+
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Secure RAG Router, accueil">
+      <span class="brand-mark" aria-hidden="true">SR</span>
+      <span>Secure RAG Router</span>
+    </a>
+    <nav aria-label="Liens utiles">
+      <a href="/docs">API Swagger</a>
+      <a href="https://github.com/HinBenjamin/secure-rag-router" target="_blank" rel="noopener">Code source ↗</a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="intro" aria-labelledby="page-title">
+      <p class="eyebrow">Démo interactive</p>
+      <h1 id="page-title">Interrogez les documents autorisés.<br>Pas ceux des autres.</h1>
+      <p class="lede">Choisissez un rôle et posez votre question. La démo ne cherche que dans les documents que ce rôle peut voir, masque les données personnelles, puis demande la réponse au modèle d'IA le plus adapté.</p>
+    </section>
+
+    <form id="ask-form" class="composer" method="post" novalidate>
+      <fieldset class="roles">
+        <legend>Je consulte en tant que</legend>
+        <div class="role-grid">
+          <label class="role-card">
+            <input type="radio" name="role" value="public" checked>
+            <span class="role-name">Public</span>
+            <span class="role-desc">Documents publics</span>
+          </label>
+          <label class="role-card">
+            <input type="radio" name="role" value="interne">
+            <span class="role-name">Interne</span>
+            <span class="role-desc">Publics + internes</span>
+          </label>
+          <label class="role-card">
+            <input type="radio" name="role" value="admin">
+            <span class="role-name">Admin</span>
+            <span class="role-desc">Tous les documents</span>
+          </label>
+        </div>
+      </fieldset>
+
+      <div class="field">
+        <label for="question">Votre question</label>
+        <textarea id="question" name="question" rows="3" minlength="3" maxlength="2000" required placeholder="Ex. Comment contacter le support client ?"></textarea>
+        <div class="field-foot">
+          <span>N'écrivez pas de vraies données personnelles : la démo est publique.</span>
+          <span id="count" class="count" aria-hidden="true">0 / 2000</span>
+        </div>
+      </div>
+
+      <div class="examples" role="group" aria-labelledby="examples-label">
+        <span id="examples-label" class="examples-label">Essayer :</span>
+        <button type="button" class="chip" data-role="public" data-question="Comment contacter le support client ?">Support client <span>public</span></button>
+        <button type="button" class="chip" data-role="public" data-question="Mon e-mail est alice@example.com : quels sont les horaires du siège ?">E-mail masqué <span>public</span></button>
+        <button type="button" class="chip" data-role="interne" data-question="Combien de jours de télétravail sont autorisés par semaine ?">Télétravail <span>interne</span></button>
+        <button type="button" class="chip" data-role="admin" data-question="Quelle est la rémunération d'un ingénieur junior en 2026 ?">Grille salariale <span>admin</span></button>
+      </div>
+
+      <button id="ask" class="submit" type="submit">
+        <span class="submit-label">Obtenir une réponse</span>
+        <span aria-hidden="true">→</span>
+      </button>
+    </form>
+
+    <section id="result" class="result" aria-live="polite" hidden></section>
+  </main>
+
+  <footer class="foot">
+    <p>Démonstrateur : 12 documents fictifs et clés de démonstration publiques. Aucune donnée réelle n'est nécessaire ni conservée par cette page.</p>
+  </footer>
+
+  <script>
+    (function () {
+      "use strict";
+
+      var DEMO_KEYS = {
+        public: "demo-public-key",
+        interne: "demo-interne-key",
+        admin: "demo-admin-key"
+      };
+      var ROLE_NAMES = { public: "Public", interne: "Interne", admin: "Admin" };
+      var TIER_NAMES = { small: "Petit modèle", large: "Grand modèle", stub: "Modèle simulé" };
+      var REASON_NAMES = {
+        simple_query: "question simple",
+        complex_query: "question complexe",
+        sensitive_query: "question sensible",
+        small_model_error: "repli après erreur du petit modèle",
+        large_model_error: "repli après erreur du grand modèle",
+        stub: "mode simulé"
+      };
+      var PII_NAMES = {
+        email: "e-mail",
+        phone: "téléphone",
+        iban: "IBAN",
+        card: "carte bancaire",
+        ip_address: "adresse IP"
+      };
+      var STATUS_MESSAGES = {
+        401: "Clé de démonstration refusée. Rechargez la page et réessayez.",
+        422: "La question doit contenir entre 3 et 2 000 caractères.",
+        502: "Le modèle d'IA n'a pas répondu. Réessayez dans un instant.",
+        503: "Le fournisseur d'IA n'est pas configuré sur ce serveur (clé LLM manquante)."
+      };
+
+      var form = document.getElementById("ask-form");
+      var questionInput = document.getElementById("question");
+      var countEl = document.getElementById("count");
+      var submitBtn = document.getElementById("ask");
+      var submitLabel = submitBtn.querySelector(".submit-label");
+      var resultEl = document.getElementById("result");
+
+      function el(tag, className, text) {
+        var node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined) node.textContent = text;
+        return node;
+      }
+
+      function updateCount() {
+        countEl.textContent = questionInput.value.length + " / 2000";
+      }
+
+      function setLoading(loading) {
+        submitBtn.disabled = loading;
+        submitLabel.textContent = loading ? "Recherche en cours…" : "Obtenir une réponse";
+      }
+
+      function formatCost(value) {
+        var n = Number(value);
+        if (!Number.isFinite(n) || n === 0) return "0 $";
+        var digits = n < 0.01 ? 6 : 4;
+        return n.toFixed(digits).replace(".", ",") + " $";
+      }
+
+      function formatLatency(value) {
+        var n = Number(value);
+        if (!Number.isFinite(n)) return "—";
+        if (n >= 1000) return (n / 1000).toFixed(2).replace(".", ",") + " s";
+        return Math.round(n) + " ms";
+      }
+
+      function showError(message) {
+        resultEl.hidden = false;
+        var alert = el("div", "alert");
+        alert.setAttribute("role", "alert");
+        alert.append(el("strong", null, "Impossible d'obtenir une réponse"), el("p", null, message));
+        resultEl.replaceChildren(alert);
+      }
+
+      function renderLoading() {
+        resultEl.hidden = false;
+        var box = el("div", "loading");
+        var spinner = el("span", "spinner");
+        spinner.setAttribute("aria-hidden", "true");
+        box.append(spinner, el("span", null, "Recherche dans les documents autorisés…"));
+        resultEl.replaceChildren(box);
+      }
+
+      function addFact(list, label, value, sub) {
+        var fact = el("div", "fact");
+        fact.append(el("dt", null, label));
+        var dd = el("dd");
+        dd.append(el("span", "fact-value", value));
+        if (sub) dd.append(el("span", "fact-sub", sub));
+        fact.append(dd);
+        list.append(fact);
+      }
+
+      function addTechRow(list, label, value) {
+        var row = el("div", "tech-row");
+        row.append(el("dt", null, label), el("dd", null, value));
+        list.append(row);
+      }
+
+      function renderResult(data) {
+        resultEl.hidden = false;
+        resultEl.replaceChildren();
+
+        var role = ROLE_NAMES[data.role] ? data.role : "public";
+        var card = el("article", "answer-card");
+        var head = el("div", "answer-head");
+        head.append(el("p", "eyebrow", "Réponse"), el("span", "role-pill role-" + role, ROLE_NAMES[role]));
+        card.append(head);
+        card.append(el("p", "answer-text", data.answer));
+
+        var sources = Array.isArray(data.sources) ? data.sources : [];
+        var srcBox = el("div", "sources");
+        srcBox.append(el("h2", null, "Sources utilisées (" + sources.length + ")"));
+        if (sources.length === 0) {
+          srcBox.append(el("p", "no-sources", "Aucun document autorisé ne correspond à cette question : le modèle n'a reçu aucun extrait à citer."));
+        } else {
+          var list = el("ul", "source-list");
+          sources.forEach(function (source) {
+            var cls = ["public", "interne", "admin"].indexOf(source.classification) >= 0 ? source.classification : "public";
+            var item = el("li", "source");
+            item.append(el("span", "badge badge-" + cls, cls));
+            var main = el("div", "source-main");
+            main.append(el("span", "source-title", source.title));
+            var score = Math.round((Number(source.score) || 0) * 100);
+            main.append(el("span", "source-meta", (source.source || source.doc_id) + " · " + source.doc_id + " · pertinence " + score + " %"));
+            item.append(main);
+            list.append(item);
+          });
+          srcBox.append(list);
+        }
+        card.append(srcBox);
+        resultEl.append(card);
+
+        var routing = data.routing || {};
+        var usage = data.usage || {};
+        var security = data.security || {};
+        var factList = el("dl", "facts");
+
+        var tierName = TIER_NAMES[routing.tier] || routing.tier || "—";
+        var reasonName = REASON_NAMES[routing.reason] || routing.reason || "—";
+        var modelSub = [routing.model, reasonName].filter(Boolean).join(" · ");
+        if (routing.fallback_used) modelSub += " · repli automatique";
+        addFact(factList, "Modèle", tierName, modelSub);
+
+        if (security.pii_redacted) {
+          var count = Number(security.redaction_count) || 0;
+          var types = Array.isArray(security.redacted_types)
+            ? security.redacted_types.map(function (t) { return PII_NAMES[t] || t; }).join(", ")
+            : "";
+          addFact(
+            factList,
+            "Confidentialité",
+            count + (count > 1 ? " données masquées" : " donnée masquée"),
+            (types ? types + " · " : "") + "avant l'appel au modèle"
+          );
+        } else {
+          addFact(factList, "Confidentialité", "Aucune donnée personnelle détectée", "Avant l'appel au modèle");
+        }
+
+        var tokens = (Number(usage.prompt_tokens) || 0) + (Number(usage.completion_tokens) || 0);
+        addFact(factList, "Coût & latence", formatCost(usage.cost_usd) + " · " + formatLatency(usage.latency_ms), tokens + " jetons");
+        resultEl.append(factList);
+
+        var details = el("details", "tech");
+        details.append(el("summary", null, "Détails techniques"));
+        var techList = el("dl", "tech-list");
+        addTechRow(techList, "Modèle", routing.model || "—");
+        addTechRow(techList, "Routage", (routing.tier || "—") + " · " + (routing.reason || "—"));
+        addTechRow(techList, "Version du prompt", routing.prompt_version || "—");
+        addTechRow(techList, "Repli automatique", routing.fallback_used ? "oui" : "non");
+        addTechRow(techList, "Jetons (entrée / sortie)", (usage.prompt_tokens != null ? usage.prompt_tokens : "—") + " / " + (usage.completion_tokens != null ? usage.completion_tokens : "—"));
+        addTechRow(techList, "Coût estimé", formatCost(usage.cost_usd));
+        addTechRow(techList, "Latence", formatLatency(usage.latency_ms));
+        addTechRow(techList, "Identifiant de requête", data.request_id || "—");
+        details.append(techList);
+        resultEl.append(details);
+      }
+
+      questionInput.addEventListener("input", updateCount);
+
+      Array.prototype.forEach.call(document.querySelectorAll(".chip"), function (chip) {
+        chip.addEventListener("click", function () {
+          questionInput.value = chip.getAttribute("data-question") || "";
+          var role = chip.getAttribute("data-role");
+          var radio = document.querySelector('input[name="role"][value="' + role + '"]');
+          if (radio) radio.checked = true;
+          updateCount();
+          questionInput.focus();
+        });
+      });
+
+      form.addEventListener("submit", async function (event) {
+        event.preventDefault();
+        var question = questionInput.value.trim();
+        if (question.length < 3) {
+          showError("Écrivez une question d'au moins 3 caractères.");
+          questionInput.focus();
+          return;
+        }
+        var selected = form.querySelector('input[name="role"]:checked');
+        var role = selected ? selected.value : "public";
+        var apiKey = DEMO_KEYS[role];
+        if (!apiKey) {
+          showError("Rôle de démonstration inconnu.");
+          return;
+        }
+
+        setLoading(true);
+        renderLoading();
+        try {
+          var response = await fetch("/v1/query", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-API-Key": apiKey
+            },
+            body: JSON.stringify({ question: question })
+          });
+          var body = null;
+          try { body = await response.json(); } catch (err) { body = null; }
+          if (!response.ok) {
+            showError(STATUS_MESSAGES[response.status] || "Le serveur a répondu par une erreur (HTTP " + response.status + ").");
+            return;
+          }
+          renderResult(body);
+        } catch (err) {
+          showError("Serveur injoignable. Vérifiez que l'API est lancée, puis réessayez.");
+        } finally {
+          setLoading(false);
+        }
+      });
+
+      updateCount();
+    })();
+  </script>
+</body>
+</html>

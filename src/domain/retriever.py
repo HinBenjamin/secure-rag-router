@@ -5,6 +5,7 @@ Python BM25 index keeps the project dependency-free and deterministic.
 """
 
 import math
+import os
 import re
 import unicodedata
 from collections import Counter
@@ -17,7 +18,14 @@ from src.core.security import Role, can_access
 
 DEFAULT_CORPUS_PATH = Path(__file__).resolve().parents[2] / "data" / "corpus.jsonl"
 
-_TOKEN_RE = re.compile(r"[a-z0-9]+")
+
+def resolve_corpus_path() -> Path:
+    value = (os.getenv("CORPUS_PATH") or "").strip()
+    return Path(value) if value else DEFAULT_CORPUS_PATH
+
+# Compound terms stay whole: "2,4-d", "94-75-7" (CAS), "0,05".
+_TOKEN_RE = re.compile(r"[a-z0-9]+(?:[-,.][a-z0-9]+)*")
+_PART_RE = re.compile(r"[a-z0-9]+")
 _STOPWORDS = frozenset(
     {
         "a", "au", "aux", "avec", "ce", "ces", "cet", "cette", "combien", "comme",
@@ -55,6 +63,12 @@ class RetrievedPassage:
     score: float
 
 
+def split_source(source: str) -> tuple[str, int]:
+    """"a.pdf#page=12" -> ("a.pdf", 12); a source without a page -> (source, 0)."""
+    file, separator, page = source.partition("#page=")
+    return (file, int(page)) if separator and page.isdigit() else (source, 0)
+
+
 def _normalize_token(token: str) -> str:
     # shortcut: plural-only stemming; use a French stemmer if recall matters.
     if len(token) > 3 and token.endswith("s"):
@@ -62,16 +76,24 @@ def _normalize_token(token: str) -> str:
     return token
 
 
-def _tokenize(text: str) -> list[str]:
+def _tokenize(text: str, *, with_parts: bool = False) -> list[str]:
+    """Split text into search terms.
+
+    Documents are indexed ``with_parts`` so that "fongique" also finds
+    "anti-fongique"; queries keep compound terms whole.
+    """
     lowered = unicodedata.normalize("NFKD", text.lower())
     without_accents = "".join(
         char for char in lowered if not unicodedata.combining(char)
     )
     tokens: list[str] = []
     for raw in _TOKEN_RE.findall(without_accents):
-        if len(raw) < 2 or raw in _STOPWORDS:
-            continue
-        tokens.append(_normalize_token(raw))
+        parts = _PART_RE.findall(raw) if with_parts else []
+        candidates = [raw] + (parts if len(parts) > 1 else [])
+        for candidate in candidates:
+            if len(candidate) < 2 or candidate in _STOPWORDS:
+                continue
+            tokens.append(_normalize_token(candidate))
     return tokens
 
 
@@ -81,8 +103,11 @@ class Retriever:
             raise ValueError("corpus must not be empty")
         self._documents = documents
         self._term_freqs = [
-            Counter(_tokenize(f"{doc.title} {doc.content}")) for doc in documents
+            Counter(_tokenize(f"{doc.title} {doc.content}", with_parts=True))
+            for doc in documents
         ]
+        # Exact search looks at the text only: titles carry the document and section names.
+        self._content_terms = [frozenset(_tokenize(doc.content, with_parts=True)) for doc in documents]
         self._doc_lengths = [sum(freqs.values()) for freqs in self._term_freqs]
         self._avg_length = sum(self._doc_lengths) / len(documents) or 1.0
         doc_freq: Counter[str] = Counter()
@@ -115,6 +140,38 @@ class Retriever:
                 seen.add(document.doc_id)
                 documents.append(document)
         return cls(documents)
+
+    def match_all(self, query: str, role: Role) -> list[RetrievedPassage]:
+        """Passages of every page whose allowed text holds all query terms, by file then page.
+
+        A page is split into several passages, so "all terms" is checked on the page; only
+        passages the role may see count, and only those holding a query term are returned.
+        """
+        query_tokens = set(_tokenize(query))
+        if not query_tokens:
+            return []
+        pages: dict[str, list[int]] = {}
+        for index, document in enumerate(self._documents):
+            if can_access(role, document.classification):
+                pages.setdefault(document.source, []).append(index)
+        hits: list[int] = []
+        for indexes in pages.values():
+            page_terms = frozenset().union(*(self._content_terms[i] for i in indexes))
+            if query_tokens <= page_terms:
+                hits += [i for i in indexes if query_tokens & self._content_terms[i]]
+        hits.sort(key=lambda i: (*split_source(self._documents[i].source), i))  # i = reading order
+        matches = [self._documents[i] for i in hits]
+        return [
+            RetrievedPassage(
+                doc_id=document.doc_id,
+                title=document.title,
+                content=document.content,
+                classification=document.classification,
+                source=document.source,
+                score=1.0,
+            )
+            for document in matches
+        ]
 
     def search(self, query: str, role: Role, top_k: int = 4) -> list[RetrievedPassage]:
         if top_k <= 0:
