@@ -196,6 +196,7 @@ def test_search_page_is_served() -> None:
         assert marker in html
     assert "pertinence" not in html.lower()
     assert "innerHTML" not in html
+    assert '<form id="search-form" method="post"' in html  # no JS: query must not go into the URL
 
 
 def test_query_requires_api_key() -> None:

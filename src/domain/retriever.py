@@ -106,6 +106,8 @@ class Retriever:
             Counter(_tokenize(f"{doc.title} {doc.content}", with_parts=True))
             for doc in documents
         ]
+        # Exact search looks at the text only: titles carry the document and section names.
+        self._content_terms = [frozenset(_tokenize(doc.content, with_parts=True)) for doc in documents]
         self._doc_lengths = [sum(freqs.values()) for freqs in self._term_freqs]
         self._avg_length = sum(self._doc_lengths) / len(documents) or 1.0
         doc_freq: Counter[str] = Counter()
@@ -140,17 +142,25 @@ class Retriever:
         return cls(documents)
 
     def match_all(self, query: str, role: Role) -> list[RetrievedPassage]:
-        """Every allowed passage containing all query terms, by file then page."""
+        """Passages of every page whose allowed text holds all query terms, by file then page.
+
+        A page is split into several passages, so "all terms" is checked on the page; only
+        passages the role may see count, and only those holding a query term are returned.
+        """
         query_tokens = set(_tokenize(query))
         if not query_tokens:
             return []
-        matches = [
-            document
-            for document, freqs in zip(self._documents, self._term_freqs)
-            if can_access(role, document.classification)
-            and query_tokens <= freqs.keys()
-        ]
-        matches.sort(key=lambda doc: (*split_source(doc.source), doc.doc_id))
+        pages: dict[str, list[int]] = {}
+        for index, document in enumerate(self._documents):
+            if can_access(role, document.classification):
+                pages.setdefault(document.source, []).append(index)
+        hits: list[int] = []
+        for indexes in pages.values():
+            page_terms = frozenset().union(*(self._content_terms[i] for i in indexes))
+            if query_tokens <= page_terms:
+                hits += [i for i in indexes if query_tokens & self._content_terms[i]]
+        hits.sort(key=lambda i: (*split_source(self._documents[i].source), i))  # i = reading order
+        matches = [self._documents[i] for i in hits]
         return [
             RetrievedPassage(
                 doc_id=document.doc_id,

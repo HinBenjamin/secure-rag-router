@@ -124,3 +124,8 @@ def test_document_info_rejects_path_in_file(file: str) -> None:
         DocumentInfo(
             file=file, title="t", saisine="s", published_at="2023", classification="public"
         )
+
+
+def test_fiche_and_pdf_are_never_cached(setup: TestClient) -> None:
+    for path in ("/v1/documents/adm.pdf", "/v1/documents/adm.pdf/pdf"):
+        assert setup.get(path, headers=ADMIN).headers.get("cache-control") == "private, no-store"

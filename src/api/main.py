@@ -54,6 +54,8 @@ from src.domain.retriever import Retriever, resolve_corpus_path, split_source
 APP_VERSION = "0.3.0"
 INDEX_HTML = Path(__file__).resolve().parent / "static" / "index.html"
 SEARCH_HTML = Path(__file__).resolve().parent / "static" / "search.html"
+# Access depends on the X-API-Key header, which shared caches do not key on.
+NO_STORE = "private, no-store"
 
 
 def resolve_llm_max_classification() -> Role:
@@ -170,8 +172,9 @@ def create_app(
 
     @app.get("/v1/documents/{file}", response_model=DocumentInfo, tags=["documents"])
     def document_fiche(
-        file: str, identity: Identity = Depends(get_identity)
+        file: str, response: Response, identity: Identity = Depends(get_identity)
     ) -> DocumentInfo:
+        response.headers["Cache-Control"] = NO_STORE
         return _document_or_404(file, identity.role)
 
     @app.get("/v1/documents/{file}/pdf", tags=["documents"])
@@ -183,7 +186,7 @@ def create_app(
         path = (root / document.file).resolve()
         if path.parent != root or not path.is_file():
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document introuvable")
-        return FileResponse(path, media_type="application/pdf")
+        return FileResponse(path, media_type="application/pdf", headers={"Cache-Control": NO_STORE})
 
     @app.post("/v1/query", response_model=QueryResponse, tags=["rag"])
     def query(

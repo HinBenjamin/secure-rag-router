@@ -164,3 +164,39 @@ def test_extract_window_is_centered_on_first_match() -> None:
     assert len(extract) == 100
     start, end = highlights[0]
     assert extract[start:end] == "glyphosate"
+
+
+def _ids(retriever: Retriever, query: str, role: str = "admin") -> list[str]:
+    return [hit.doc_id for hit in retriever.match_all(query, role)]
+
+
+def test_match_all_ignores_terms_only_in_title() -> None:
+    doc = Document(doc_id="d1", title="Avis SDHI — Résidus", classification="public",
+                   content="Aucune mention ici.", source="a.pdf#page=1", updated_at="2023")
+    assert _ids(Retriever([doc]), "SDHI") == []
+
+
+def test_match_all_finds_terms_split_across_chunks_of_one_page() -> None:
+    retriever = Retriever([
+        _doc("p1-c1", "public", "Le boscalid est évalué.", "a.pdf#page=1"),
+        _doc("p1-c2", "public", "ARfD non nécessaire.", "a.pdf#page=1"),
+        _doc("p1-c3", "public", "Sans rapport.", "a.pdf#page=1"),
+        _doc("p2-c1", "public", "Le boscalid seul.", "a.pdf#page=2"),
+    ])
+    assert _ids(retriever, "boscalid ARfD") == ["p1-c1", "p1-c2"]
+
+
+def test_hidden_chunk_never_completes_a_page_match() -> None:
+    retriever = Retriever([
+        _doc("pub", "public", "Le boscalid est évalué.", "a.pdf#page=1"),
+        _doc("int", "interne", "ARfD non nécessaire.", "a.pdf#page=1"),
+    ])
+    assert _ids(retriever, "boscalid ARfD", "public") == []
+    assert _ids(retriever, "boscalid ARfD", "interne") == ["pub", "int"]
+
+
+def test_match_all_keeps_reading_order_within_a_page() -> None:
+    retriever = Retriever([
+        _doc(f"a-p1-c{n}", "public", "glyphosate", "a.pdf#page=1") for n in (2, 10)
+    ])
+    assert _ids(retriever, "glyphosate") == ["a-p1-c2", "a-p1-c10"]
