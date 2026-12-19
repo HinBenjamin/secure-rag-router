@@ -129,5 +129,8 @@ Les tests automatiques utilisent une fausse passerelle aux réponses enregistré
 - Nombre de passages envoyés (`top_k`, 4 par défaut, jusqu'à 8), à régler avec les mesures.
 
 ## 7. Prérequis
-- Une clé API Anthropic, avec des crédits, dans `LLM_API_KEY` (fichier `.env`, jamais commité). Les mesures coûtent quelques centimes : 38 questions, plus le juge.
+- **Pas de clé API Anthropic pour l'instant (décision du 2026-12-20).** Tout est construit et testé avec la fausse passerelle, qui joue des réponses au format exact de l'API (blocs de texte et citations `search_result_location`, tirés de la doc).
+  - `eval/answers.py` est livré et testé de bout en bout sur cette fausse passerelle. Les vraies mesures se lancent en une commande quand une clé existe, avec `LLM_API_KEY` dans `.env`, jamais commité. Elles coûteront quelques centimes : 38 questions, plus le juge.
+  - `RESULTS-ia.md` dit clairement « non mesuré sur l'API réelle » tant que ce n'est pas fait.
+  - Risque accepté : le format réel de l'API peut différer de la doc sur un détail. Il ne sera vérifié qu'au premier appel réel.
 - Pour une installation chez Marc : son accord écrit sur la dérogation à D4 (§ 3).
