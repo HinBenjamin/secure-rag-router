@@ -26,6 +26,8 @@ def resolve_corpus_path() -> Path:
 # Compound terms stay whole: "2,4-d", "94-75-7" (CAS), "0,05".
 _TOKEN_RE = re.compile(r"[a-z0-9]+(?:[-,.][a-z0-9]+)*")
 _PART_RE = re.compile(r"[a-z0-9]+")
+# A word cut at a line end comes back as "prostatecto- mie" or "gastro- intestinaux".
+_CUT_RE = re.compile(r"([a-z0-9]+)- ([a-z0-9]+)")
 _STOPWORDS = frozenset(
     {
         "a", "au", "aux", "avec", "ce", "ces", "cet", "cette", "combien", "comme",
@@ -96,6 +98,9 @@ def _tokenize(text: str, *, with_parts: bool = False) -> list[str]:
             if len(candidate) < 2 or candidate in _STOPWORDS:
                 continue
             tokens.append(_normalize_token(candidate))
+    if with_parts:  # documents only: index both rejoined forms, the shown text is unchanged
+        for left, right in _CUT_RE.findall(without_accents):
+            tokens += [_normalize_token(left + right), _normalize_token(f"{left}-{right}")]
     return tokens
 
 

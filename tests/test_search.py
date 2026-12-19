@@ -187,6 +187,16 @@ def test_match_all_finds_terms_split_across_chunks_of_one_page() -> None:
     assert _ids(retriever, "boscalid ARfD") == ["p1-c1", "p1-c2"]
 
 
+def test_match_all_finds_words_cut_at_line_end() -> None:
+    # Docling rejoins a word cut at a line end as "prostatecto- mie" (table cells).
+    retriever = Retriever([
+        _doc("d1", "public", "chez des sujets avec prostatecto- mie après un premier cancer"),
+        _doc("d2", "public", "symptômes gastro- intestinaux", "a.pdf#page=2"),
+    ])
+    assert _ids(retriever, "prostatectomie") == ["d1"]
+    assert _ids(retriever, "gastro-intestinaux") == ["d2"]
+
+
 def test_hidden_chunk_never_completes_a_page_match() -> None:
     retriever = Retriever([
         _doc("pub", "public", "Le boscalid est évalué.", "a.pdf#page=1"),
