@@ -205,6 +205,9 @@ def test_search_page_is_served() -> None:
     assert '<form id="search-form" method="post"' in html  # no JS: query must not go into the URL
     # updated_at carries the server's offset (UTC in the container): show Paris time, not its digits
     assert 'timeZone: "Europe/Paris"' in html
+    # « Chercher dans cet avis » (fiche and each avis card), sent as `file`, with a way back to all avis
+    for marker in ("Chercher dans cet avis", "file: scope", 'id="scope-clear"'):
+        assert marker in html
 
 
 def test_query_requires_api_key() -> None:
