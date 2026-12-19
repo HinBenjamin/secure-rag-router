@@ -4,6 +4,7 @@ Matching ignores case and accents, but the extract is always a slice of the
 original text: nothing is reworded.
 """
 
+import re
 import unicodedata
 
 from src.domain.retriever import _STOPWORDS, _TOKEN_RE, _normalize_token
@@ -34,6 +35,11 @@ def query_terms(query: str) -> list[str]:
     return terms
 
 
+def _cut_pattern(term: str) -> str:
+    """The term, also when a line end cut it: "prostatecto- mie", "gastro- intestinaux"."""
+    return "(?:- )?".join("- ?" if char == "-" else re.escape(char) for char in term)
+
+
 def make_extract(
     content: str, terms: list[str], width: int = 400
 ) -> tuple[str, list[tuple[int, int]]]:
@@ -41,11 +47,9 @@ def make_extract(
     spans: set[tuple[int, int]] = set()
     for term in terms:
         folded_term, _ = _fold_with_index(term)
-        start = folded.find(folded_term)
-        while folded_term and start != -1:
-            end = start + len(folded_term)
-            spans.add((index[start], index[end - 1] + 1))
-            start = folded.find(folded_term, end)
+        if folded_term:
+            for match in re.finditer(_cut_pattern(folded_term), folded):
+                spans.add((index[match.start()], index[match.end() - 1] + 1))
     ordered = sorted(spans)
     if len(content) <= width:
         return content, ordered

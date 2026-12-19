@@ -159,6 +159,12 @@ def test_extract_is_verbatim_and_highlights_accent_insensitive() -> None:
     )
 
 
+def test_extract_highlights_words_cut_at_line_end() -> None:
+    content = "x " * 300 + "avec prostatecto- mie et troubles gastro- intestinaux" + " y" * 300
+    extract, spans = make_extract(content, ["prostatectomie", "gastro-intestinaux"])
+    assert [extract[a:b] for a, b in spans] == ["prostatecto- mie", "gastro- intestinaux"]
+
+
 def test_extract_window_is_centered_on_first_match() -> None:
     content = "x" * 1000 + " glyphosate " + "y" * 1000
     extract, highlights = make_extract(content, ["glyphosate"], width=100)
