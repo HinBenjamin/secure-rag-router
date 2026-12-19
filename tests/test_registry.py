@@ -110,3 +110,11 @@ def test_invalid_line_names_its_number(tmp_path: Path) -> None:
 def test_empty_corpus_finds_nothing() -> None:
     assert Retriever([]).match_all("nitroso", Role.ADMIN) == []
     assert Retriever([]).search("nitroso", Role.ADMIN, 4) == []
+
+
+def test_fiche_cas_comes_from_any_source_that_gives_it() -> None:
+    registry = Registry([_value("SC", "2026-03-11", "cas:62-75-9", "N-nitrosodimethylamine", "96", cas="62-75-9",
+                                origine="ranitidine"),
+                         _value("FDA", "2026-09-24", "cas:62-75-9", "N-Nitrosodimethylamine", "96")], [])
+    fiche = registry.fiche("cas:62-75-9", Role.ADMIN, date(2026, 10, 1))
+    assert (fiche.cas, fiche.origine) == ("62-75-9", "ranitidine")

@@ -58,7 +58,7 @@
 <body>
 <main>
   <form class="meta" id="who" method="post" action="/deconnexion" hidden>
-    <span id="who-name"></span><button class="link" type="submit">Déconnexion</button>
+    <span id="who-name"></span><a id="registry-tab" href="/valeurs" hidden>Registre des valeurs</a><button class="link" type="submit">Déconnexion</button>
   </form>
   <h1>Recherche dans les avis</h1>
   <p class="meta" id="update" hidden></p>
@@ -267,6 +267,7 @@
       try {
         var response = await fetch("/v1/status", { headers: headers() });
         var st = await response.json();
+        if (response.ok) document.getElementById("registry-tab").hidden = st.changes === null;
         if (!response.ok || !st.available) { line.hidden = true; return; }
         // updated_at carries the server's offset (UTC in the container): always show Paris time
         var d = st.updated_at ? new Date(st.updated_at) : null;
@@ -279,6 +280,10 @@
           var dsi = !hidden ? "" : names ? " ; " + hidden + (hidden > 1 ? " autres" : " autre") + " : voir avec la DSI" : " (voir avec la DSI)";
           text += " · " + st.rejected_count + (st.rejected_count > 1 ? " avis non intégrés" : " avis non intégré")
             + (names ? " : " + names : "") + dsi;
+        }
+        if (st.rejected_lists && st.rejected_lists.length) {
+          text += " · " + st.rejected_lists.length + (st.rejected_lists.length > 1 ? " listes non intégrées : " : " liste non intégrée : ")
+            + st.rejected_lists.join(", ") + " (voir avec la DSI)";
         }
         line.textContent = text;
         line.hidden = false;

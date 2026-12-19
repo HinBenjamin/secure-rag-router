@@ -236,9 +236,10 @@ class Registry:
             majority = top[0][0] if top[0][1] > top[1][1] else None  # a tie highlights every value
             for c, n in comparable:
                 c.ecart = majority is None or n != majority
-        newest = max(rows, key=lambda v: v.version)
+        by_age = sorted(rows, key=lambda v: v.version, reverse=True)  # a list may omit the CAS or origin another gives
         return SubstanceFiche(
-            cle=cle, substance=newest.substance, origine=newest.origine, cas=newest.cas,
+            cle=cle, substance=by_age[0].substance, origine=next((v.origine for v in by_age if v.origine), ""),
+            cas=next((v.cas for v in by_age if v.cas), ""),
             autres_noms=sorted({n for v in rows for n in v.autres_noms}), desaccord=desaccord,
             en_vigueur=current, provisoires=provisional,
             historique=sorted((c for c in self._changes if c.cle == cle and can_access(role, c.classification)),

@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from src.api.main import create_app
+from src.core.accounts import hash_password
 from tests.test_registry import NDMA, _change, _value
 
 PUBLIC_HEADERS = {"X-API-Key": "demo-public-key"}
@@ -93,3 +94,30 @@ def test_registry_routes_404_when_unavailable(monkeypatch: pytest.MonkeyPatch) -
 
 def test_home_goes_to_registry_when_there_is_no_avis(values_client: TestClient) -> None:
     assert values_client.get("/", follow_redirects=False).headers["location"] == "/valeurs"
+
+
+@pytest.fixture
+def logged_values_client(values_client: TestClient, tmp_path: Path) -> TestClient:
+    users = tmp_path / "users.json"
+    users.write_text(json.dumps({"users": [{"user_id": "cmorel", "display_name": "Claire Morel", "role": "interne",
+                                            "password_hash": hash_password("correct horse 42")}]}), encoding="utf-8")
+    client = TestClient(create_app(users_path=users), follow_redirects=False)
+    login = client.post("/connexion", content="user_id=cmorel&password=correct+horse+42",
+                        headers={"Content-Type": "application/x-www-form-urlencoded"})
+    assert login.headers["location"] == "/valeurs"
+    return client
+
+
+def test_values_page_requires_login(values_client: TestClient) -> None:
+    assert values_client.get("/valeurs", follow_redirects=False).headers["location"] == "/connexion"
+
+
+def test_values_page_is_served_without_cache(logged_values_client: TestClient) -> None:
+    response = logged_values_client.get("/valeurs")
+    assert response.status_code == 200 and response.headers["cache-control"] == "private, no-store"
+    assert "Registre" in response.text and "score" not in response.text.lower()
+
+
+def test_search_page_links_to_registry_and_rejected_lists() -> None:
+    html = (Path(__file__).resolve().parents[1] / "src/api/static/search.html").read_text(encoding="utf-8")
+    assert 'href="/valeurs"' in html and "rejected_lists" in html
