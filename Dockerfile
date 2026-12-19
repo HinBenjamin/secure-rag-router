@@ -7,8 +7,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-RUN groupadd --system app \
-    && useradd --system --gid app --no-create-home --home-dir /app app
+# Fixed uid 10002: owns /etc/veille/comptes on the server (accounts file).
+RUN groupadd --system --gid 10002 app \
+    && useradd --system --uid 10002 --gid app --no-create-home --home-dir /app app
 
 COPY requirements.txt ./
 RUN python -m pip install --no-cache-dir -r requirements.txt

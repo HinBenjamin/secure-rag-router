@@ -1041,3 +1041,19 @@ def test_status_without_file_is_unavailable(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.delenv("STATUS_PATH", raising=False)
     body = TestClient(create_app()).get("/v1/status", headers=PUBLIC_HEADERS).json()
     assert body == {"available": False, "updated_at": None, "documents": None, "rejected_count": 0, "rejected_files": []}
+
+
+def test_no_outbound_connection_without_llm_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    import socket
+
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    offline = TestClient(create_app())
+
+    def refuse(*args, **kwargs):
+        pytest.fail("connexion sortante")
+
+    monkeypatch.setattr(socket, "create_connection", refuse)
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    query = offline.post("/v1/query", json={"question": "glyphosate ?"}, headers=INTERNE_HEADERS)
+    assert query.status_code == 503
+    assert offline.post("/v1/search", json={"query": "glyphosate"}, headers=INTERNE_HEADERS).status_code == 200

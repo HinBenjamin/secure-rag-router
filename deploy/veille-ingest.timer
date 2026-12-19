@@ -1,0 +1,9 @@
+[Unit]
+Description=Mise à jour du corpus de veille chaque nuit à 2 h
+
+[Timer]
+OnCalendar=*-*-* 02:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

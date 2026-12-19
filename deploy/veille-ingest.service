@@ -1,0 +1,10 @@
+[Unit]
+Description=Mise à jour nocturne du corpus de veille (sans réseau)
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/docker compose -f /opt/veille/docker-compose.prod.yml run --rm ingest
+# The API reads the corpus at start-up: restart it so it serves the new release.
+ExecStartPost=/usr/bin/docker compose -f /opt/veille/docker-compose.prod.yml restart api
