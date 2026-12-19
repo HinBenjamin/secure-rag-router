@@ -1,0 +1,95 @@
+import json
+import logging
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from src.api.main import create_app
+from tests.test_registry import NDMA, _change, _value
+
+PUBLIC_HEADERS = {"X-API-Key": "demo-public-key"}
+ADMIN_HEADERS = {"X-API-Key": "demo-admin-key"}
+
+
+@pytest.fixture
+def values_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    ndma = {k: v for k, v in NDMA.items() if k not in ("cle", "substance")}
+    values = [
+        _value("FDA", "2026-09-24", NDMA["cle"], NDMA["substance"], "96", **ndma),
+        _value("EMA", "2026-11-04", NDMA["cle"], NDMA["substance"], "26.5", classification="interne", **ndma),
+        _value("EMA", "2026-11-04", "nom:nnitrososecret", "N-nitroso-secret", "18", classification="interne"),
+    ]
+    changes = [
+        _change("FDA", "2026-09-24", "nom:nnitrosofoo", "N-nitroso-foo", "retrait"),
+        _change("EMA", "2026-11-04", "nom:nnitrososecret", "N-nitroso-secret", "ajout", "interne"),
+    ]
+    (tmp_path / "valeurs.jsonl").write_text("".join(v.model_dump_json() + "\n" for v in values), encoding="utf-8")
+    (tmp_path / "changements.jsonl").write_text("".join(c.model_dump_json() + "\n" for c in changes), encoding="utf-8")
+    (tmp_path / "status.json").write_text(json.dumps({
+        "updated_at": "2026-12-19T02:00:00+01:00", "published": True, "documents": 0, "rejected": [], "warnings": 0,
+        "rejected_lists": [{"file": "listes/fda/fda.html", "reason": "mis de côté : le nom doit commencer par la date"}],
+    }), encoding="utf-8")
+    monkeypatch.setenv("VALEURS_PATH", str(tmp_path / "valeurs.jsonl"))
+    monkeypatch.setenv("CHANGEMENTS_PATH", str(tmp_path / "changements.jsonl"))
+    monkeypatch.setenv("STATUS_PATH", str(tmp_path / "status.json"))
+    monkeypatch.delenv("DOCUMENTS_PATH", raising=False)
+    return TestClient(create_app())
+
+
+def test_value_search_needs_identity(values_client: TestClient) -> None:
+    assert values_client.post("/v1/valeurs/recherche", json={"query": "ndma"}).status_code == 401
+
+
+def test_value_search_finds_by_acronym_with_no_store(values_client: TestClient) -> None:
+    response = values_client.post("/v1/valeurs/recherche", json={"query": " ndma "}, headers=PUBLIC_HEADERS)
+    assert response.headers["cache-control"] == "private, no-store"
+    assert [r["cle"] for r in response.json()["results"]] == ["cas:62-75-9"]
+
+
+def test_value_search_text_is_not_logged(values_client: TestClient, capsys, caplog) -> None:
+    caplog.set_level(logging.DEBUG)
+    values_client.post("/v1/valeurs/recherche", json={"query": "nitrosodimethylamine"}, headers=PUBLIC_HEADERS)
+    assert "nitrosodimethylamine" not in capsys.readouterr().err + caplog.text
+
+
+def test_fiche_hides_interne_values_from_public(values_client: TestClient) -> None:
+    public = values_client.post("/v1/valeurs/fiche", json={"cle": "cas:62-75-9"}, headers=PUBLIC_HEADERS).json()
+    admin = values_client.post("/v1/valeurs/fiche", json={"cle": "cas:62-75-9"}, headers=ADMIN_HEADERS).json()
+    assert ({v["source"] for v in public["en_vigueur"]}, public["desaccord"]) == ({"FDA"}, False)
+    assert ({v["source"] for v in admin["en_vigueur"]}, admin["desaccord"]) == ({"EMA", "FDA"}, True)
+
+
+def test_invisible_substance_is_the_same_404_as_unknown(values_client: TestClient) -> None:
+    hidden = values_client.post("/v1/valeurs/fiche", json={"cle": "nom:nnitrososecret"}, headers=PUBLIC_HEADERS)
+    unknown = values_client.post("/v1/valeurs/fiche", json={"cle": "nom:inconnue"}, headers=PUBLIC_HEADERS)
+    assert hidden.status_code == unknown.status_code == 404
+    assert hidden.json() == unknown.json() == {"detail": "Substance introuvable"}
+
+
+def test_changes_are_filtered_by_role(values_client: TestClient) -> None:
+    public = values_client.get("/v1/valeurs/changements", headers=PUBLIC_HEADERS).json()["changes"]
+    assert [c["substance"] for c in public] == ["N-nitroso-foo"]
+
+
+def test_status_counts_only_visible_new_changes(values_client: TestClient) -> None:
+    assert values_client.get("/v1/status", headers=PUBLIC_HEADERS).json()["changes"] == 1
+    assert values_client.get("/v1/status", headers=ADMIN_HEADERS).json()["changes"] == 2
+
+
+def test_status_lists_rejected_list_files(values_client: TestClient) -> None:
+    assert values_client.get("/v1/status", headers=PUBLIC_HEADERS).json()["rejected_lists"] == ["listes/fda/fda.html"]
+
+
+def test_registry_routes_404_when_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("VALEURS_PATH", raising=False)
+    client = TestClient(create_app())
+    for response in (client.post("/v1/valeurs/recherche", json={"query": "ndma"}, headers=PUBLIC_HEADERS),
+                     client.post("/v1/valeurs/fiche", json={"cle": "cas:62-75-9"}, headers=PUBLIC_HEADERS),
+                     client.get("/v1/valeurs/changements", headers=PUBLIC_HEADERS)):
+        assert response.status_code == 404 and response.json() == {"detail": "Registre indisponible"}
+    assert client.get("/v1/status", headers=PUBLIC_HEADERS).json()["changes"] is None
+
+
+def test_home_goes_to_registry_when_there_is_no_avis(values_client: TestClient) -> None:
+    assert values_client.get("/", follow_redirects=False).headers["location"] == "/valeurs"

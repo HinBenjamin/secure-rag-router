@@ -1038,7 +1038,7 @@ def status_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient
 def test_status_hides_rejected_names_below_admin(status_client: TestClient) -> None:
     assert status_client.get("/v1/status", headers=INTERNE_HEADERS).json() == {
         "available": True, "updated_at": "2026-12-19T02:00:00+01:00", "documents": 41,
-        "rejected_count": 1, "rejected_files": [],
+        "rejected_count": 1, "rejected_files": [], "changes": None, "rejected_lists": [],
     }
     assert status_client.get("/v1/status", headers=ADMIN_HEADERS).json()["rejected_files"] == ["casse.pdf"]
 
@@ -1068,7 +1068,8 @@ def test_status_is_read_at_each_request(status_client: TestClient, tmp_path: Pat
 def test_status_without_file_is_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("STATUS_PATH", raising=False)
     body = TestClient(create_app()).get("/v1/status", headers=PUBLIC_HEADERS).json()
-    assert body == {"available": False, "updated_at": None, "documents": None, "rejected_count": 0, "rejected_files": []}
+    assert body == {"available": False, "updated_at": None, "documents": None, "rejected_count": 0, "rejected_files": [],
+                    "changes": None, "rejected_lists": []}
 
 
 def test_no_outbound_connection_without_llm_key(monkeypatch: pytest.MonkeyPatch) -> None:
