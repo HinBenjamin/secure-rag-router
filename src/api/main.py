@@ -132,6 +132,10 @@ def create_app(
     journal = AccessLog(resolve_access_log_path())
 
     @app.get("/", include_in_schema=False)
+    def home() -> RedirectResponse:
+        return RedirectResponse("/recherche", status_code=status.HTTP_303_SEE_OTHER)
+
+    @app.get("/demo", include_in_schema=False)
     def demo_page() -> FileResponse:
         return FileResponse(INDEX_HTML, media_type="text/html")
 

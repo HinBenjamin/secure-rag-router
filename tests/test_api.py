@@ -137,8 +137,14 @@ def test_healthz() -> None:
     assert response.json() == {"status": "ok", "version": "0.3.0"}
 
 
-def test_demo_page_is_served_at_root() -> None:
-    response = client.get("/")
+def test_root_leads_to_the_search_page() -> None:
+    # The server address given to the team must not land on the demo page (demo keys refused in production).
+    response = client.get("/", follow_redirects=False)
+    assert response.status_code == 303 and response.headers["location"] == "/recherche"
+
+
+def test_demo_page_is_served_at_demo() -> None:
+    response = client.get("/demo")
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/html")
     html = response.text
