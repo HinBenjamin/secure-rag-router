@@ -203,6 +203,8 @@ def test_search_page_is_served() -> None:
     assert "pertinence" not in html.lower()
     assert "innerHTML" not in html
     assert '<form id="search-form" method="post"' in html  # no JS: query must not go into the URL
+    # updated_at carries the server's offset (UTC in the container): show Paris time, not its digits
+    assert 'timeZone: "Europe/Paris"' in html
 
 
 def test_query_requires_api_key() -> None:

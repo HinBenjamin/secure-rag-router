@@ -250,8 +250,10 @@
         var response = await fetch("/v1/status", { headers: headers() });
         var st = await response.json();
         if (!response.ok || !st.available) { line.hidden = true; return; }
-        var d = st.updated_at || "";  // ISO local time: read the digits, no time zone conversion
-        var text = d ? "Mise à jour du " + d.slice(8, 10) + "/" + d.slice(5, 7) + " à " + d.slice(11, 16)
+        // updated_at carries the server's offset (UTC in the container): always show Paris time
+        var d = st.updated_at ? new Date(st.updated_at) : null;
+        var paris = function (options) { return d.toLocaleString("fr-FR", Object.assign({ timeZone: "Europe/Paris" }, options)); };
+        var text = d ? "Mise à jour du " + paris({ day: "2-digit", month: "2-digit" }) + " à " + paris({ hour: "2-digit", minute: "2-digit" })
           + " · " + st.documents + " avis" : "Dernière mise à jour en échec (voir avec la DSI)";
         if (st.rejected_count > 0) {
           text += " · " + st.rejected_count + (st.rejected_count > 1 ? " avis non intégrés" : " avis non intégré")
