@@ -109,6 +109,8 @@ def create_app(
         DocumentIndex.from_jsonl(documents_path) if documents_path else DocumentIndex([])
     )
     pdf_dir = resolve_pdf_dir()
+    # pinned at start-up like the levels: `current` may move to a new release before the restart
+    pdf_root = pdf_dir.resolve() if pdf_dir else None
 
     def _document_or_404(file: str, role: Role) -> DocumentInfo:
         document = documents.get(file, role)
@@ -277,11 +279,10 @@ def create_app(
 
     def _pdf_response(file: str, identity: Identity) -> FileResponse:
         document = _document_or_404(file, identity.role)
-        if pdf_dir is None:
+        if pdf_root is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document introuvable")
-        root = pdf_dir.resolve()
-        path = (root / document.file).resolve()
-        if path.parent != root or not path.is_file():
+        path = (pdf_root / document.file).resolve()
+        if path.parent != pdf_root or not path.is_file():
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document introuvable")
         return FileResponse(path, media_type="application/pdf", headers={"Cache-Control": NO_STORE})
 

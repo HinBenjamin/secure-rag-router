@@ -138,3 +138,19 @@ def test_fiche_and_pdf_are_never_cached(setup: TestClient) -> None:
 def test_pdf_with_spaced_accented_name_opens(setup: TestClient) -> None:
     response = setup.get("/v1/documents/" + quote(SPACED) + "/pdf", headers=ADMIN)
     assert response.status_code == 200 and response.content.startswith(b"%PDF")
+
+
+def test_pdf_comes_from_the_release_loaded_at_start(
+    setup: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Levels are loaded at start-up: PDFs must not follow `current` to a newer release before a restart.
+    for name in ("A", "B"):
+        folder = tmp_path / "releases" / name / "pdf"
+        folder.mkdir(parents=True)
+        (folder / "pub.pdf").write_bytes(b"%PDF-1.4 " + name.encode())
+    (tmp_path / "current").symlink_to(Path("releases") / "A")
+    monkeypatch.setenv("PDF_DIR", str(tmp_path / "current" / "pdf"))
+    client = TestClient(create_app())
+    (tmp_path / "current.tmp").symlink_to(Path("releases") / "B")
+    (tmp_path / "current.tmp").replace(tmp_path / "current")
+    assert client.get("/v1/documents/pub.pdf/pdf", headers=PUBLIC).content == b"%PDF-1.4 A"

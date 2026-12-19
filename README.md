@@ -79,9 +79,9 @@ Ces clés sont fictives et stockées en clair pour la démo, les tests et l'éva
 La page `/recherche` demande une connexion (`/connexion`). Chaque compte est dans le fichier `USERS_PATH` (défaut `data/users.json`) avec un mot de passe haché (scrypt) ; **le fichier de production n'a aucune clé API** et ne se commite pas.
 
 ```bash
-USERS_PATH=/srv/veille/users.json python -m src.core.accounts add cmorel --role interne --name "Claire Morel"
-USERS_PATH=/srv/veille/users.json python -m src.core.accounts reset cmorel     # nouveau mot de passe
-USERS_PATH=/srv/veille/users.json python -m src.core.accounts disable cmorel   # effet immédiat, session ouverte comprise
+USERS_PATH=/etc/veille/comptes/users.json python -m src.core.accounts add cmorel --role interne --name "Claire Morel"
+USERS_PATH=/etc/veille/comptes/users.json python -m src.core.accounts reset cmorel     # nouveau mot de passe
+USERS_PATH=/etc/veille/comptes/users.json python -m src.core.accounts disable cmorel   # effet immédiat, session ouverte comprise
 ```
 
 - Mot de passe demandé deux fois, 12 caractères minimum, jamais affiché ni journalisé.

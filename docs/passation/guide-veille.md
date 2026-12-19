@@ -15,7 +15,8 @@ Copier le PDF dans le dossier partagé, dans le sous-dossier qui correspond à q
 | `admin/` | direction seulement |
 
 - L'avis apparaît dans la recherche le lendemain matin (mise à jour chaque nuit à 2 h).
-- Un même fichier ne doit être que dans un seul sous-dossier.
+- Directement dans le sous-dossier, pas dans un dossier en dessous (`public/2024/` n'est pas lu) : un tel PDF compte comme « avis non intégré ».
+- Un même fichier ne doit être que dans un seul sous-dossier. Deux noms qui ne diffèrent que par les majuscules, les accents ou la ponctuation (`Avis 2023.pdf` et `avis_2023.pdf`) bloquent la mise à jour : en renommer un.
 - Déplacer un PDF d'un sous-dossier à l'autre change qui le voit, dès la nuit suivante.
 - Supprimer un PDF le retire de la recherche, dès la nuit suivante.
 - Si le numéro de saisine, le titre ou la date ne sont pas lus correctement, les écrire dans `metadonnees.csv` (colonnes `fichier,titre,saisine,date`, date au format AAAA-MM-JJ).
