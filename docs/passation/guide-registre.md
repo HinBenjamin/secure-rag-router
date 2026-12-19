@@ -1,0 +1,63 @@
+# Registre des valeurs — guide de l'équipe réglementaire
+
+Le registre montre, pour chaque nitrosamine, la limite d'apport acceptable (AI, en ng/jour) publiée par chaque agence, avec la source, la version de la liste et la ligne exacte d'où vient le chiffre. Il signale quand les agences ne sont pas d'accord et ce qui a changé depuis la dernière liste. Il ne calcule rien et ne devine rien.
+
+Adresse : la même que la recherche, page **Registre des valeurs** (`/valeurs`). Même identifiant, même mot de passe.
+
+## Déposer une liste
+
+Copier le fichier tel qu'il a été téléchargé sur le site de l'agence, dans le dossier partagé :
+
+| Agence | Dossier | Fichier |
+|---|---|---|
+| Santé Canada | `listes/sc/` | l'annexe Excel (`.xlsx`) de la page « Established acceptable intake limits for N-nitrosamines » |
+| FDA | `listes/fda/` | la page « CDER Nitrosamine Impurity Acceptable Intake Limits », enregistrée en HTML (`.html`) |
+
+- **Le nom commence par la date de la version**, au format AAAA-MM-JJ : `2026-09-24-fda.html`, `2026-03-11-annexe.xlsx`. C'est la date de mise à jour indiquée par l'agence, pas la date du téléchargement. Un fichier sans date est mis de côté.
+- **Un fichier par version.** Garder les anciennes versions dans le dossier : c'est en comparant une version à la précédente que le registre trouve les changements.
+- Deux fichiers de la même agence avec la même date : le second est mis de côté.
+- Les listes sont publiques : tout le monde les voit, conseillers terrain compris.
+- Le registre est à jour le lendemain matin (mise à jour chaque nuit à 2 h).
+
+### Nommer la même molécule dans plusieurs listes
+
+Le registre réunit deux lignes quand elles ont le même nom complet (majuscules, accents, espaces et tirets ignorés) ou le même numéro CAS. Il ne réunit jamais par ressemblance, ni par sigle : deux listes donnent parfois le même sigle à deux molécules.
+
+Si une même molécule reste en deux fiches parce que les agences l'écrivent autrement, l'indiquer dans `nitrosamines.csv`, à la racine du dossier partagé :
+
+```
+nom,cas,autres_noms
+N-nitrosodimethylamine,62-75-9,NDMA;Dimethylnitrosamine
+```
+
+`autres_noms` : séparés par des points-virgules. Le fichier est pris en compte la nuit suivante.
+
+## Lire une fiche
+
+Chercher un nom, un sigle ou un numéro CAS. Si une seule substance correspond, sa fiche s'ouvre ; sinon, choisir dans la liste.
+
+- **En vigueur** : une ligne par agence, avec la limite de sa dernière liste déposée. Le nom de l'agence ouvre sa page officielle. Sous le chiffre, la ligne de la liste, recopiée telle quelle.
+- **⚠ sources en désaccord** : les agences ne donnent pas le même chiffre (après conversion en ng/jour). La valeur minoritaire est surlignée ; à égalité, toutes le sont.
+- **absente de la liste** : la dernière liste de cette agence ne contient pas cette substance.
+- **Limites provisoires** : à part, jamais comparées aux limites définitives.
+- **État** de chaque chiffre :
+  - « lu dans la liste officielle » : lu dans le tableau de l'agence ;
+  - « à vérifier sur la source » : le registre n'a pas trouvé de nombre (par exemple « voir note ») ; lire la liste avant de citer.
+- **Historique** : les changements d'une version à l'autre (ajout, retrait, valeur, précision).
+- **« Liste … déposée il y a N jours »** : la dernière version déposée a plus de 60 jours. Vérifier sur le site de l'agence s'il en existe une plus récente.
+
+## Ligne de mise à jour
+
+Sous le titre : « Mise à jour du 19/12 à 02:00 · 3 changements ».
+
+- **« 3 changements »** : les changements trouvés dans les listes déposées depuis la mise à jour précédente. Cliquer pour les voir, par agence.
+- **« 1 liste non intégrée : listes/fda/… »** : un fichier n'a pas pu être lu (nom sans date, format inattendu, ou version qui a perdu plus de 10 % des lignes de la précédente, ce qui fait penser à une page mal enregistrée). L'agence garde sa version précédente. Vérifier le fichier, sinon voir avec la DSI.
+- **« Registre indisponible »** : aucune liste n'a encore été publiée.
+
+## Ce que le registre ne fait pas
+
+- Il ne télécharge rien : une nouvelle version n'arrive que si quelqu'un la dépose.
+- Il ne couvre pas encore l'EMA ni la TGA.
+- Il ne rapproche jamais deux noms parce qu'ils se ressemblent.
+- Il ne dérive pas de limite pour une nitrosamine absente des listes.
+- « Aucune valeur relevée » ne veut pas dire qu'il n'y en a pas : seulement qu'aucune liste déposée n'en donne.
