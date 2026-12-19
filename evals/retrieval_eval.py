@@ -51,6 +51,7 @@ class Question(BaseModel):
     role: Role
     kind: Kind
     expected: list[ExpectedPage] = Field(min_length=1, max_length=8)
+    note: str | None = Field(default=None, max_length=500)  # why the question is a trap, for readers
 
 
 @dataclass(frozen=True)
