@@ -241,13 +241,20 @@ def create_app(
             hits=hits,
         )
 
+    def _rejected_level(item: dict) -> Role:
+        """A name is shown to roles allowed to read its folder; no or unknown level = admin (hide when unsure)."""
+        try:
+            return Role(item.get("level", Role.ADMIN.value))
+        except ValueError:
+            return Role.ADMIN
+
     @app.get("/v1/status", response_model=StatusResponse, tags=["search"])
     def update_status(response: Response, identity: Identity = Depends(get_identity)) -> StatusResponse:
         response.headers["Cache-Control"] = NO_STORE
         path = os.environ.get("STATUS_PATH")  # read at each request: the nightly run rewrites it
         try:
             data = json.loads(Path(path).read_text(encoding="utf-8")) if path else None
-            rejected = [item["file"] for item in data["rejected"]]
+            rejected = [(item["file"], _rejected_level(item)) for item in data["rejected"]]
         except (OSError, ValueError, KeyError, TypeError):
             data = None
         if not isinstance(data, dict):
@@ -258,7 +265,7 @@ def create_app(
             updated_at=data.get("updated_at") if published else None,
             documents=data.get("documents") if published else None,
             rejected_count=len(rejected),
-            rejected_files=rejected if identity.role is Role.ADMIN else [],
+            rejected_files=[file for file, level in rejected if can_access(identity.role, level)],
         )
 
     @app.get("/v1/documents/{file}", response_model=DocumentInfo, tags=["documents"])

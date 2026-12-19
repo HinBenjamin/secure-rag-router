@@ -256,8 +256,11 @@
         var text = d ? "Mise à jour du " + paris({ day: "2-digit", month: "2-digit" }) + " à " + paris({ hour: "2-digit", minute: "2-digit" })
           + " · " + st.documents + " avis" : "Dernière mise à jour en échec (voir avec la DSI)";
         if (st.rejected_count > 0) {
+          var names = st.rejected_files.join(", ");
+          var hidden = st.rejected_count - st.rejected_files.length;  // names of levels this role cannot read
+          var dsi = !hidden ? "" : names ? " ; " + hidden + (hidden > 1 ? " autres" : " autre") + " : voir avec la DSI" : " (voir avec la DSI)";
           text += " · " + st.rejected_count + (st.rejected_count > 1 ? " avis non intégrés" : " avis non intégré")
-            + (st.rejected_files.length ? " : " + st.rejected_files.join(", ") : " (voir avec la DSI)");
+            + (names ? " : " + names : "") + dsi;
         }
         line.textContent = text;
         line.hidden = false;

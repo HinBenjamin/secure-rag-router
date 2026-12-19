@@ -36,7 +36,7 @@ Taper des mots-clés : `glyphosate LMR`, un numéro CAS (`94-75-7`), un numéro 
 
 Sous le titre : « Mise à jour du 19/12 à 02:00 · 41 avis ».
 
-- **« 1 avis non intégré (voir avec la DSI) »** : un PDF déposé n'a pas pu être lu (fichier abîmé, protégé, ou scanné sans texte). Les autres avis sont à jour. La DSI sait lequel et pourquoi.
+- **« 1 avis non intégré : nom-du-fichier.pdf »** : un PDF déposé n'a pas pu être lu (fichier abîmé, protégé, scanné sans texte, ou mal rangé). Les autres avis sont à jour. Chacun voit le nom des fichiers des dossiers qu'il a le droit de lire ; pour les autres, et pour un fichier posé hors des trois dossiers, la ligne dit « voir avec la DSI ».
 - **« Dernière mise à jour en échec »** : la mise à jour de la nuit n'a rien publié ; la recherche montre la version de la veille. Prévenir la DSI.
 
 ## Ce que l'outil ne fait pas

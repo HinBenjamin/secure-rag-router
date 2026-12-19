@@ -1040,6 +1040,23 @@ def test_status_hides_rejected_names_below_admin(status_client: TestClient) -> N
     assert status_client.get("/v1/status", headers=ADMIN_HEADERS).json()["rejected_files"] == ["casse.pdf"]
 
 
+def test_status_shows_rejected_names_of_readable_levels(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    status_file = tmp_path / "status.json"
+    status_file.write_text(json.dumps({
+        "updated_at": "2026-12-19T02:00:00+01:00", "published": True, "documents": 41, "warnings": 0,
+        "rejected": [{"file": "p.pdf", "level": "public", "reason": "x"}, {"file": "i.pdf", "level": "interne", "reason": "x"},
+                     {"file": "a.pdf", "level": "admin", "reason": "x"}, {"file": "ancien.pdf", "reason": "x"}],
+    }), encoding="utf-8")
+    monkeypatch.setenv("STATUS_PATH", str(status_file))
+    client = TestClient(create_app())
+    seen = {name: client.get("/v1/status", headers=headers).json()
+            for name, headers in (("public", PUBLIC_HEADERS), ("interne", INTERNE_HEADERS), ("admin", ADMIN_HEADERS))}
+    assert {name: body["rejected_files"] for name, body in seen.items()} == {
+        "public": ["p.pdf"], "interne": ["p.pdf", "i.pdf"], "admin": ["p.pdf", "i.pdf", "a.pdf", "ancien.pdf"],
+    }  # no level (older status.json) = admin: hide when unsure
+    assert {body["rejected_count"] for body in seen.values()} == {4}
+
+
 def test_status_is_read_at_each_request(status_client: TestClient, tmp_path: Path) -> None:
     (tmp_path / "status.json").write_text("{pas du json", encoding="utf-8")
     assert status_client.get("/v1/status", headers=PUBLIC_HEADERS).json()["available"] is False
