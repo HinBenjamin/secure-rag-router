@@ -118,3 +118,7 @@ def test_fiche_cas_comes_from_any_source_that_gives_it() -> None:
                          _value("FDA", "2026-09-24", "cas:62-75-9", "N-Nitrosodimethylamine", "96")], [])
     fiche = registry.fiche("cas:62-75-9", Role.ADMIN, date(2026, 10, 1))
     assert (fiche.cas, fiche.origine) == ("62-75-9", "ranitidine")
+
+
+def test_origin_change_is_a_known_kind() -> None:
+    assert _change("SC", "2026-03-11", "cas:73486-81-4", "x", "origine").genre == "origine"

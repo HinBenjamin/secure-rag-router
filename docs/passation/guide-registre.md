@@ -43,7 +43,7 @@ Chercher un nom, un sigle ou un numéro CAS. Si une seule substance correspond, 
 - **État** de chaque chiffre :
   - « lu dans la liste officielle » : lu dans le tableau de l'agence ;
   - « à vérifier sur la source » : le registre n'a pas trouvé de nombre (par exemple « voir note ») ; lire la liste avant de citer.
-- **Historique** : les changements d'une version à l'autre (ajout, retrait, valeur, précision).
+- **Historique** : les changements d'une version à l'autre (ajout, retrait, valeur, précision, ou même limite inscrite pour un autre médicament : « substance d'origine changée »).
 - **« Liste … déposée il y a N jours »** : la dernière version déposée a plus de 60 jours. Vérifier sur le site de l'agence s'il en existe une plus récente.
 
 ## Ligne de mise à jour
