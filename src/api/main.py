@@ -207,6 +207,8 @@ def create_app(
                 detail="La requête ne contient aucun terme cherchable.",
             )
         matches = retriever.match_all(payload.query, identity.role)
+        if payload.file:  # a forbidden avis has no allowed match: same empty answer as an unknown one
+            matches = [match for match in matches if split_source(match.source)[0] == payload.file]
         hits: list[SearchHit] = []
         for match in matches[payload.offset : payload.offset + payload.limit]:
             file, page = split_source(match.source)

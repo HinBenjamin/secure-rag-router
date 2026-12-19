@@ -90,6 +90,7 @@ class SearchRequest(BaseModel):
     query: str = Field(min_length=2, max_length=200, description="Termes à chercher, tous requis.")
     offset: int = Field(default=0, ge=0)
     limit: int = Field(default=50, ge=1, le=50)
+    file: str | None = Field(default=None, min_length=1, max_length=200, description="Limiter à cet avis (nom du PDF).")
 
 
 class SearchHit(BaseModel):

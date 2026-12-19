@@ -88,6 +88,19 @@ def _search(client: TestClient, query: str, headers=PUBLIC, **extra):
     return client.post("/v1/search", json={"query": query, **extra}, headers=headers)
 
 
+def test_search_within_one_avis(search_client: TestClient) -> None:
+    body = _search(search_client, "glyphosate", INTERNE, file="i.pdf").json()
+    assert body["total"] == 1 and {hit["file"] for hit in body["hits"]} == {"i.pdf"}
+    assert _search(search_client, "glyphosate", INTERNE, file="a.pdf").json()["total"] == 12
+
+
+def test_search_within_forbidden_avis_looks_like_unknown(search_client: TestClient) -> None:
+    forbidden = _search(search_client, "glyphosate", PUBLIC, file="i.pdf")
+    unknown = _search(search_client, "glyphosate", PUBLIC, file="inconnu.pdf")
+    assert forbidden.status_code == unknown.status_code == 200
+    assert forbidden.json()["total"] == unknown.json()["total"] == 0
+
+
 def test_search_requires_all_terms(search_client: TestClient) -> None:
     body = _search(search_client, "glyphosate LMR").json()
     assert body["total"] == 1
