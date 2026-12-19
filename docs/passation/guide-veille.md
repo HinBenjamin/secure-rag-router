@@ -43,3 +43,4 @@ Sous le titre : « Mise à jour du 19/12 à 02:00 · 41 avis ».
 - Il ne lit pas les PDF scannés (images sans texte).
 - Il ne répond pas à des questions en phrases : il trouve des pages.
 - Il ne connaît que les avis déposés dans le dossier partagé.
+- Il ne lit pas les en-têtes et pieds de page, et ne devine pas les abréviations : une page qui écrit « X. fastidiosa » n'est pas trouvée par `Xylella`. Chercher aussi la forme abrégée (`fastidiosa Corse`).
