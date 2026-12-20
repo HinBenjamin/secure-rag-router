@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Registre des valeurs</title>
+  <style>
+    :root {
+      --bg: #f4f5f1;
+      --surface: #ffffff;
+      --ink: #17211c;
+      --muted: #56635c;
+      --line: #d9ddd4;
+      --accent: #0f5c45;
+      --accent-wash: #e9f2ec;
+      --mark: #fde68a;
+      --danger: #7a1d15;
+      --danger-bg: #fbebe8;
+      --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 var(--sans); }
+    main { max-width: 960px; margin: 0 auto; padding: 32px 20px 64px; }
+    h1 { font-size: 1.6rem; margin: 0 0 4px; }
+    h2 { font-size: 1.2rem; margin: 0; }
+    h3 { font-size: 1rem; margin: 20px 0 8px; }
+    .lead { color: var(--muted); margin: 0 0 24px; }
+    form { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+    form#who { background: none; border: 0; padding: 0; margin: 0 0 8px; justify-content: flex-end; }
+    .search-row { display: flex; gap: 10px; }
+    label[for="q"] { display: block; font-weight: 600; margin-bottom: 6px; }
+    input[type="search"] { flex: 1; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+    button { font: inherit; border-radius: 8px; padding: 10px 16px; cursor: pointer; border: 1px solid var(--accent); }
+    .primary { background: var(--accent); color: #fff; }
+    .link { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; }
+    a { color: var(--accent); }
+    .hint { color: var(--muted); font-size: 0.9rem; margin: 8px 0 0; }
+    #status { margin: 24px 0 12px; font-weight: 600; }
+    .error { background: var(--danger-bg); color: var(--danger); padding: 12px 16px; border-radius: 8px; }
+    .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px 20px; margin-bottom: 16px; }
+    .meta { color: var(--muted); font-size: 0.9rem; margin: 2px 0 12px; display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; }
+    .disagree { color: var(--danger); background: var(--danger-bg); font-weight: 600; font-size: 0.9rem; padding: 2px 10px; border-radius: 999px; }
+    .warn { color: #8a4b00; margin: 8px 0 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; }
+    tr.gap td { background: var(--mark); }
+    .absent { color: var(--muted); font-style: italic; }
+    .extract { margin: 6px 0 0; white-space: pre-wrap; color: var(--muted); font-size: 0.85rem; }
+    ul.plain { list-style: none; padding: 0; margin: 0; }
+    ul.plain li { padding: 6px 0; border-bottom: 1px solid var(--line); }
+    @media (max-width: 600px) { .search-row { flex-direction: column; } table { font-size: 0.85rem; } }
+  </style>
+</head>
+<body>
+<main>
+  <form class="meta" id="who" method="post" action="/deconnexion" hidden>
+    <span id="who-name"></span><a id="avis-tab" href="/recherche" hidden>Recherche dans les avis</a><button class="link" type="submit">Déconnexion</button>
+  </form>
+  <h1>Registre · Nitrosamines</h1>
+  <p class="meta" id="update" hidden></p>
+  <p class="lead">Les limites publiées par chaque agence, avec la source, la version et l'extrait exact. Rien n'est calculé ni deviné.</p>
+
+  <form id="search-form" method="post">
+    <label for="q">Nitrosamine</label>
+    <div class="search-row">
+      <input type="search" id="q" name="q" required minlength="2" maxlength="200" autocomplete="off" placeholder="NDMA, N-nitroso-varenicline, 62-75-9…">
+      <button class="primary" type="submit">Chercher</button>
+    </div>
+    <p class="hint">Nom, sigle ou numéro CAS. Majuscules, accents et tirets sont ignorés.</p>
+  </form>
+
+  <p id="status" role="status" aria-live="polite"></p>
+  <div id="results"></div>
+</main>
+
+<script>
+  (function () {
+    "use strict";
+    var ROLES = { public: "Conseiller terrain", interne: "Chargé de veille", admin: "Direction" };
+    var SOURCES = { SC: "Santé Canada", FDA: "FDA", EMA: "EMA", TGA: "TGA", ANSES: "Anses", EFSA: "EFSA" };
+    var STATES = { tableau_officiel: "lu dans la liste officielle", lue_deux_fois: "lu deux fois", a_verifier: "à vérifier sur la source" };
+    var KINDS = { ajout: "ajoutée", retrait: "retirée", valeur: "valeur changée", precision: "précision changée", origine: "substance d'origine changée" };
+    var form = document.getElementById("search-form");
+    var input = document.getElementById("q");
+    var statusEl = document.getElementById("status");
+    var results = document.getElementById("results");
+
+    function el(tag, className, text) {
+      var node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+
+    function headers() {
+      return { "Content-Type": "application/json" };  // the session cookie identifies the user
+    }
+
+    function toLogin(response) {
+      if (response.status === 401) { location.href = "/connexion"; return true; }
+      return false;
+    }
+
+    function sourceName(code) { return SOURCES[code] || code; }
+
+    function showError(message) {
+      statusEl.textContent = "";
+      results.replaceChildren(el("p", "error", message));
+    }
+
+    async function post(path, body) {
+      var response = await fetch(path, { method: "POST", headers: headers(), body: JSON.stringify(body) });
+      if (toLogin(response)) return null;
+      return response;
+    }
+
+    function sourceCell(value) {
+      var cell = el("td");
+      if (value.lien) {
+        var a = el("a", "", sourceName(value.source));
+        a.href = value.lien; a.target = "_blank"; a.rel = "noopener noreferrer";
+        cell.append(a);
+      } else {
+        cell.textContent = sourceName(value.source);
+      }
+      if (value.origine) cell.append(el("p", "extract", value.origine));  // one agency may list a limit per drug
+      return cell;
+    }
+
+    function stateText(value) {
+      // a synonym may hold the value: never say the agency has none
+      if (value.absente) return "non trouvée sous ce nom dans cette version : chercher un synonyme";
+      var text = STATES[value.etat] || value.etat;
+      if (value.raison) text += (value.etat === "a_verifier" ? " : " : " · ") + value.raison;
+      if (value.pages && value.pages.length) text += " · page " + value.pages.join(", ");
+      return text;
+    }
+
+    function valuesTable(values) {
+      var table = el("table");
+      var head = el("tr");
+      ["Source", "Limite", "Précision", "Version", "État"].forEach(function (h) { head.append(el("th", "", h)); });
+      table.append(head);
+      values.forEach(function (value) {
+        var row = el("tr", value.ecart ? "gap" : "");
+        row.append(sourceCell(value));
+        var limit = el("td", value.absente ? "absent" : "", value.absente ? "—" : (value.valeur + " " + value.unite).trim());
+        if (!value.absente && value.extrait) limit.append(el("p", "extract", value.extrait));
+        row.append(limit, el("td", "", value.precision), el("td", "", value.version), el("td", value.absente ? "absent" : "", stateText(value)));
+        table.append(row);
+      });
+      return table;
+    }
+
+    function changeLine(change) {
+      var text = sourceName(change.source) + " " + change.version + " · " + (KINDS[change.genre] || change.genre);
+      if (change.avant || change.apres) text += " : " + (change.avant || "—") + " → " + (change.apres || "—");
+      return text;
+    }
+
+    function renderFiche(fiche) {
+      var card = el("section", "card");
+      var title = el("h2", "", fiche.substance + (fiche.autres_noms.length ? " (" + fiche.autres_noms.join(", ") + ")" : ""));
+      var meta = el("p", "meta");
+      if (fiche.origine) meta.append(el("span", "", "substance d'origine : " + fiche.origine));
+      if (fiche.cas) meta.append(el("span", "", "CAS " + fiche.cas));
+      if (fiche.desaccord) meta.append(el("span", "disagree", "⚠ sources en désaccord"));
+      card.append(title, meta, el("h3", "", "En vigueur"));
+      card.append(fiche.en_vigueur.length ? valuesTable(fiche.en_vigueur) : el("p", "absent", "Aucune limite définitive dans les dernières versions."));
+      if (fiche.provisoires.length) {
+        card.append(el("h3", "", "Limites provisoires (jamais comparées)"), valuesTable(fiche.provisoires));
+      }
+      if (fiche.historique.length) {
+        card.append(el("h3", "", "Historique"));
+        var list = el("ul", "plain");
+        fiche.historique.forEach(function (change, i) {
+          var item = el("li", "", changeLine(change));
+          item.hidden = i >= 3;
+          list.append(item);
+        });
+        card.append(list);
+        if (fiche.historique.length > 3) {
+          var all = el("button", "link", "voir tout (" + fiche.historique.length + ")");
+          all.type = "button";
+          all.onclick = function () { list.querySelectorAll("li").forEach(function (li) { li.hidden = false; }); all.remove(); };
+          card.append(all);
+        }
+      }
+      fiche.sources.filter(function (s) { return s.ancienne; }).forEach(function (s) {
+        card.append(el("p", "warn", "Liste " + sourceName(s.source) + " : version du " + s.version + ", il y a " + s.age_jours
+          + " jours. Vérifier s'il existe une version plus récente."));
+      });
+      statusEl.textContent = "";
+      results.replaceChildren(card);
+    }
+
+    async function openFiche(cle) {
+      statusEl.textContent = "Chargement…";
+      try {
+        var response = await post("/v1/valeurs/fiche", { cle: cle });
+        if (!response) return;
+        if (!response.ok) { showError(response.status === 404 ? "Substance introuvable." : "Erreur du service. Réessayez."); return; }
+        renderFiche(await response.json());
+      } catch (e) { showError("Service injoignable. Réessayez."); }
+    }
+
+    function candidateList(items) {
+      var list = el("ul", "plain");
+      items.forEach(function (item) {
+        var li = el("li");
+        var open = el("button", "link", item.substance);
+        open.type = "button";
+        open.onclick = function () { openFiche(item.cle); };
+        li.append(open, el("span", "meta", (item.origine ? " · " + item.origine : "") + " · " + item.sources.map(sourceName).join(", ")));
+        list.append(li);
+      });
+      return list;
+    }
+
+    async function search(query) {
+      statusEl.textContent = "Recherche…";
+      results.replaceChildren();
+      try {
+        var response = await post("/v1/valeurs/recherche", { query: query });
+        if (!response) return;
+        if (!response.ok) {
+          var detail = response.status === 404 ? "Registre indisponible." : response.status === 422 ? "Saisissez au moins 2 caractères." : "Erreur du service. Réessayez.";
+          showError(detail);
+          return;
+        }
+        var found = (await response.json()).results;
+        if (found.length === 1) { openFiche(found[0].cle); return; }
+        if (!found.length) {
+          statusEl.textContent = "Aucune valeur relevée pour « " + query + " » dans les sources auxquelles vous avez accès. Cela ne veut pas dire qu'il n'y en a pas.";
+          return;
+        }
+        statusEl.textContent = found.length >= 50 ? "Les 50 premières substances (précisez la recherche) :"
+          : found.length + " substances correspondent :";
+        results.replaceChildren(candidateList(found));
+      } catch (e) { showError("Service injoignable. Réessayez."); }
+    }
+
+    async function showChanges() {
+      statusEl.textContent = "Chargement…";
+      try {
+        var response = await fetch("/v1/valeurs/changements", { headers: headers() });
+        if (toLogin(response)) return;
+        if (!response.ok) { showError("Registre indisponible."); return; }
+        var changes = (await response.json()).changes;
+        var bySource = {};
+        changes.forEach(function (c) { (bySource[c.source] = bySource[c.source] || []).push(c); });
+        var card = el("section", "card");
+        card.append(el("h2", "", "Changements depuis la dernière mise à jour"));
+        Object.keys(bySource).sort().forEach(function (source) {
+          card.append(el("h3", "", sourceName(source)));
+          var list = el("ul", "plain");
+          bySource[source].forEach(function (c) {
+            var li = el("li");
+            var open = el("button", "link", c.substance);
+            open.type = "button";
+            open.onclick = function () { openFiche(c.cle); };
+            li.append(open, document.createTextNode(" · " + changeLine(c)));
+            list.append(li);
+          });
+          card.append(list);
+        });
+        if (!changes.length) card.append(el("p", "", "Aucun changement nouveau."));
+        statusEl.textContent = "";
+        results.replaceChildren(card);
+      } catch (e) { showError("Service injoignable. Réessayez."); }
+    }
+
+    async function loadStatus() {
+      var line = document.getElementById("update");
+      try {
+        var response = await fetch("/v1/status", { headers: headers() });
+        if (toLogin(response) || !response.ok) return;
+        var st = await response.json();
+        line.replaceChildren();
+        if (st.changes === null) { line.textContent = "Registre indisponible"; line.hidden = false; return; }
+        document.getElementById("avis-tab").hidden = !st.documents;
+        var d = st.updated_at ? new Date(st.updated_at) : null;
+        var paris = function (options) { return d.toLocaleString("fr-FR", Object.assign({ timeZone: "Europe/Paris" }, options)); };
+        line.append(document.createTextNode(d ? "Mise à jour du " + paris({ day: "2-digit", month: "2-digit" }) + " à " + paris({ hour: "2-digit", minute: "2-digit" })
+          : st.available ? "Dernière mise à jour en échec (voir avec la DSI)" : ""));
+        var changes = el("button", "link", st.changes + (st.changes > 1 ? " changements" : " changement"));
+        changes.type = "button";
+        changes.onclick = showChanges;
+        line.append(document.createTextNode(d || st.available ? " · " : ""), changes);
+        if (st.rejected_lists.length) {
+          line.append(document.createTextNode(" · " + st.rejected_lists.length + (st.rejected_lists.length > 1 ? " listes non intégrées : " : " liste non intégrée : ")
+            + st.rejected_lists.join(", ") + " (voir avec la DSI)"));
+        }
+        line.hidden = false;
+      } catch (e) { line.hidden = true; }
+    }
+
+    async function loadMe() {
+      try {
+        var response = await fetch("/v1/me", { headers: headers() });
+        if (toLogin(response) || !response.ok) return;
+        var me = await response.json();
+        document.getElementById("who-name").textContent = "Connecté : " + me.display_name + " (" + (ROLES[me.role] || me.role) + ") · ";
+        document.getElementById("who").hidden = false;
+      } catch (e) { /* the search itself reports the outage */ }
+    }
+
+    loadMe();
+    loadStatus();
+
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      search(input.value.trim());
+    });
+  })();
+</script>
+</body>
+</html>

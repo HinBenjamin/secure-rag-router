@@ -106,8 +106,6 @@ def _tokenize(text: str, *, with_parts: bool = False) -> list[str]:
 
 class Retriever:
     def __init__(self, documents: list[Document]) -> None:
-        if not documents:
-            raise ValueError("corpus must not be empty")
         self._documents = documents
         self._term_freqs = [
             Counter(_tokenize(f"{doc.title} {doc.content}", with_parts=True))
@@ -116,7 +114,8 @@ class Retriever:
         # Exact search looks at the text only: titles carry the document and section names.
         self._content_terms = [frozenset(_tokenize(doc.content, with_parts=True)) for doc in documents]
         self._doc_lengths = [sum(freqs.values()) for freqs in self._term_freqs]
-        self._avg_length = sum(self._doc_lengths) / len(documents) or 1.0
+        # a deployment may hold lists only (registry) and no avis: an empty corpus finds nothing
+        self._avg_length = (sum(self._doc_lengths) / len(documents) if documents else 0) or 1.0
         doc_freq: Counter[str] = Counter()
         for freqs in self._term_freqs:
             doc_freq.update(freqs.keys())

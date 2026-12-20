@@ -2,6 +2,7 @@ import json
 import os
 import time
 from collections.abc import Callable
+from datetime import date
 from typing import TypeVar
 from pathlib import Path
 from time import perf_counter
@@ -24,6 +25,10 @@ from src.api.schemas import (
     Source,
     StatusResponse,
     UsageInfo,
+    ChangesResponse,
+    ValueFicheRequest,
+    ValueSearchRequest,
+    ValueSearchResponse,
 )
 from src.core.router import (
     ModelAPIError,
@@ -60,12 +65,14 @@ from src.domain.documents import (
     resolve_pdf_dir,
 )
 from src.domain.extract import make_extract, query_terms
+from src.domain.registry import Registry, SubstanceFiche, resolve_changes_path, resolve_values_path
 from src.domain.retriever import Retriever, resolve_corpus_path, split_source
 
 APP_VERSION = "0.3.0"
 INDEX_HTML = Path(__file__).resolve().parent / "static" / "index.html"
 SEARCH_HTML = Path(__file__).resolve().parent / "static" / "search.html"
 LOGIN_HTML = Path(__file__).resolve().parent / "static" / "login.html"
+VALUES_HTML = Path(__file__).resolve().parent / "static" / "values.html"
 # Access depends on the X-API-Key header, which shared caches do not key on.
 NO_STORE = "private, no-store"
 T = TypeVar("T")
@@ -108,9 +115,22 @@ def create_app(
     documents = (
         DocumentIndex.from_jsonl(documents_path) if documents_path else DocumentIndex([])
     )
+    values_path = resolve_values_path()
+    # an invalid file stops the start-up, like the corpus; no file = registry unavailable
+    registry = (Registry.from_jsonl(values_path, resolve_changes_path()) if values_path and values_path.exists()
+                else Registry([], []))
     pdf_dir = resolve_pdf_dir()
     # pinned at start-up like the levels: `current` may move to a new release before the restart
     pdf_root = pdf_dir.resolve() if pdf_dir else None
+
+    def home_path() -> str:
+        """Lists only, no avis: the registry is the page worth landing on."""
+        return "/valeurs" if registry.available() and len(documents) == 0 else "/recherche"
+
+    def _registry_or_404() -> Registry:
+        if not registry.available():
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Registre indisponible")
+        return registry
 
     def _document_or_404(file: str, role: Role) -> DocumentInfo:
         document = documents.get(file, role)
@@ -133,7 +153,7 @@ def create_app(
 
     @app.get("/", include_in_schema=False)
     def home() -> RedirectResponse:
-        return RedirectResponse("/recherche", status_code=status.HTTP_303_SEE_OTHER)
+        return RedirectResponse(home_path(), status_code=status.HTTP_303_SEE_OTHER)
 
     @app.get("/demo", include_in_schema=False)
     def demo_page() -> FileResponse:
@@ -144,6 +164,12 @@ def create_app(
         if session_identity(request) is None:
             return RedirectResponse("/connexion", status_code=status.HTTP_303_SEE_OTHER)
         return FileResponse(SEARCH_HTML, media_type="text/html", headers={"Cache-Control": NO_STORE})
+
+    @app.get("/valeurs", include_in_schema=False, response_model=None)
+    def values_page(request: Request) -> FileResponse | RedirectResponse:
+        if session_identity(request) is None:
+            return RedirectResponse("/connexion", status_code=status.HTTP_303_SEE_OTHER)
+        return FileResponse(VALUES_HTML, media_type="text/html", headers={"Cache-Control": NO_STORE})
 
     @app.get("/connexion", include_in_schema=False)
     def login_page() -> FileResponse:
@@ -166,7 +192,7 @@ def create_app(
             return RedirectResponse("/connexion?erreur=1", status_code=status.HTTP_303_SEE_OTHER)
         throttle.succeeded(user_id)
         journal.record("login_ok", user.user_id, user.role.value)
-        response = RedirectResponse("/recherche", status_code=status.HTTP_303_SEE_OTHER)
+        response = RedirectResponse(home_path(), status_code=status.HTTP_303_SEE_OTHER)
         response.set_cookie("session", app.state.sessions.create(user.user_id), httponly=True,
                             samesite="strict", path="/", secure=request.url.scheme == "https")
         return response
@@ -259,16 +285,44 @@ def create_app(
             rejected = [(item["file"], _rejected_level(item)) for item in data["rejected"]]
         except (OSError, ValueError, KeyError, TypeError):
             data = None
+        changes = len(registry.new_changes(identity.role)) if registry.available() else None
         if not isinstance(data, dict):
-            return StatusResponse(available=False)
+            return StatusResponse(available=False, changes=changes)
         published = data.get("published") is True  # a failed run left the previous release online
+        lists = data.get("rejected_lists")
         return StatusResponse(
             available=True,
             updated_at=data.get("updated_at") if published else None,
             documents=data.get("documents") if published else None,
             rejected_count=len(rejected),
             rejected_files=[file for file, level in rejected if can_access(identity.role, level)],
+            changes=changes,
+            # official lists are public: every role may see which file was set aside
+            rejected_lists=[str(item.get("file", ""))[:200] for item in lists if isinstance(item, dict)]
+            if isinstance(lists, list) else [],
         )
+
+    @app.post("/v1/valeurs/recherche", response_model=ValueSearchResponse, tags=["valeurs"])
+    def value_search(
+        payload: ValueSearchRequest, response: Response, identity: Identity = Depends(get_identity)
+    ) -> ValueSearchResponse:
+        response.headers["Cache-Control"] = NO_STORE
+        return ValueSearchResponse(results=_registry_or_404().search(payload.query, identity.role))
+
+    @app.post("/v1/valeurs/fiche", response_model=SubstanceFiche, tags=["valeurs"])
+    def value_fiche(
+        payload: ValueFicheRequest, response: Response, identity: Identity = Depends(get_identity)
+    ) -> SubstanceFiche:
+        response.headers["Cache-Control"] = NO_STORE
+        fiche = _registry_or_404().fiche(payload.cle, identity.role, date.today())
+        if fiche is None:  # hidden and unknown give the same answer
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Substance introuvable")
+        return fiche
+
+    @app.get("/v1/valeurs/changements", response_model=ChangesResponse, tags=["valeurs"])
+    def value_changes(response: Response, identity: Identity = Depends(get_identity)) -> ChangesResponse:
+        response.headers["Cache-Control"] = NO_STORE
+        return ChangesResponse(changes=_registry_or_404().new_changes(identity.role))
 
     @app.get("/v1/documents/{file}", response_model=DocumentInfo, tags=["documents"])
     def document_fiche(

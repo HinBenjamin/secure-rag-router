@@ -9,6 +9,8 @@ services:
     environment:
       CORPUS_PATH: /published/current/corpus.jsonl
       DOCUMENTS_PATH: /published/current/documents.jsonl
+      VALEURS_PATH: /published/current/valeurs.jsonl
+      CHANGEMENTS_PATH: /published/current/changements.jsonl
       PDF_DIR: /published/current/pdf
       STATUS_PATH: /published/status.json
       USERS_PATH: /config/users.json

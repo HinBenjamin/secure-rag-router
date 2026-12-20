@@ -9,6 +9,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.core.security import PIIType, Role
+from src.domain.registry import ChangeInfo, SubstanceSummary
 
 
 class QueryRequest(BaseModel):
@@ -93,6 +94,26 @@ class SearchRequest(BaseModel):
     file: str | None = Field(default=None, min_length=1, max_length=200, description="Limiter à cet avis (nom du PDF).")
 
 
+class ValueSearchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    query: str = Field(min_length=2, max_length=200, description="Nom, sigle ou numéro CAS.")
+
+
+class ValueFicheRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    cle: str = Field(min_length=1, max_length=120)
+
+
+class ValueSearchResponse(BaseModel):
+    results: list[SubstanceSummary]
+
+
+class ChangesResponse(BaseModel):
+    changes: list[ChangeInfo]
+
+
 class SearchHit(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -128,6 +149,8 @@ class StatusResponse(BaseModel):
     documents: int | None = None
     rejected_count: int = 0
     rejected_files: list[str] = Field(default_factory=list, description="Rôle admin uniquement.")
+    changes: int | None = Field(default=None, description="Changements nouveaux visibles ; null = registre indisponible.")
+    rejected_lists: list[str] = Field(default_factory=list, description="Listes officielles mises de côté.")
 
 
 class MeResponse(BaseModel):

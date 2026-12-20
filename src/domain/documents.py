@@ -34,6 +34,9 @@ class DocumentIndex:
     def __init__(self, documents: list[DocumentInfo]) -> None:
         self._by_file = {document.file: document for document in documents}
 
+    def __len__(self) -> int:
+        return len(self._by_file)
+
     @classmethod
     def from_jsonl(cls, path: Path) -> "DocumentIndex":
         documents: list[DocumentInfo] = []
