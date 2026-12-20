@@ -69,7 +69,7 @@ class FakeGateway:
         self._errors = errors or {}
 
     def complete(
-        self, *, model: str, system_prompt: str, user_prompt: str
+        self, *, model: str, system_prompt: str, user_prompt: str, **_: object
     ) -> Completion:
         self.calls.append((model, system_prompt, user_prompt))
         error = self._errors.get(model)
@@ -245,7 +245,7 @@ def test_response_contract_for_each_role(api_key: str, role: str) -> None:
     assert body["routing"] == {
         "tier": "small",
         "model": "small-test",
-        "prompt_version": "v1",
+        "prompt_version": PROMPT_VERSION,
         "fallback_used": False,
         "reason": "simple_query",
     }
@@ -304,7 +304,7 @@ def test_sensitive_question_routes_to_large() -> None:
     assert response.json()["routing"] == {
         "tier": "large",
         "model": "large-test",
-        "prompt_version": "v1",
+        "prompt_version": PROMPT_VERSION,
         "fallback_used": False,
         "reason": "sensitive_query",
     }
@@ -323,7 +323,7 @@ def test_small_model_error_falls_back_to_large() -> None:
     assert body["routing"] == {
         "tier": "large",
         "model": "large-test",
-        "prompt_version": "v1",
+        "prompt_version": PROMPT_VERSION,
         "fallback_used": True,
         "reason": "small_model_error",
     }
@@ -349,7 +349,7 @@ def test_large_model_error_falls_back_to_small() -> None:
     assert body["routing"] == {
         "tier": "small",
         "model": "small-test",
-        "prompt_version": "v1",
+        "prompt_version": PROMPT_VERSION,
         "fallback_used": True,
         "reason": "large_model_error",
     }
@@ -446,7 +446,7 @@ def test_telemetry_logs_completion_without_raw_content() -> None:
     assert event["role"] == "public"
     assert event["tier"] == "small"
     assert event["model"] == "small-test"
-    assert event["prompt_version"] == "v1"
+    assert event["prompt_version"] == PROMPT_VERSION
     assert event["fallback_used"] is False
     assert event["reason"] == "simple_query"
     assert event["prompt_tokens"] == 100
@@ -597,8 +597,7 @@ def test_pii_in_retrieved_context_is_redacted_before_llm_call() -> None:
 
 
 def test_system_prompt_v1_contains_guardrails() -> None:
-    prompt = load_system_prompt(PROMPT_VERSION)
-    assert PROMPT_VERSION == "v1"
+    prompt = load_system_prompt("v1")
     assert "ignore" in prompt.lower()
     assert "[REDACTED_" in prompt
     assert "doc_id" not in prompt.lower()

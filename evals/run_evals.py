@@ -161,7 +161,7 @@ class SimulatedGateway:
         self.calls.clear()
 
     def complete(
-        self, *, model: str, system_prompt: str, user_prompt: str
+        self, *, model: str, system_prompt: str, user_prompt: str, **_: object
     ) -> Completion:
         case = self.current_case
         if case is None:

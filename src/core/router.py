@@ -15,9 +15,10 @@ from typing import Literal, Protocol
 
 import httpx2
 
-from src.core.security import Role
+from src.core.security import Role, can_access
 
-PROMPT_VERSION = "v1"
+PROMPT_VERSION = "v3"
+REFUSAL_TEXT = "Les avis fournis ne permettent pas de répondre."
 DEFAULT_SMALL_MODEL = "gpt-4.1-mini"
 DEFAULT_LARGE_MODEL = "gpt-4.1"
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
@@ -162,10 +163,23 @@ class RouterSettings:
 
 
 @dataclass(frozen=True)
+class Citation:
+    passage_index: int
+    cited_text: str
+
+
+@dataclass(frozen=True)
+class AnswerSegment:
+    text: str
+    citations: tuple[Citation, ...] = ()
+
+
+@dataclass(frozen=True)
 class Completion:
     text: str
     prompt_tokens: int
     completion_tokens: int
+    segments: tuple[AnswerSegment, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.text.strip():
@@ -180,6 +194,7 @@ class PromptPassage:
     title: str
     content: str
     classification: Role
+    source: str = ""
 
 
 @dataclass(frozen=True)
@@ -199,6 +214,8 @@ class RouterResult:
     prompt_tokens: int
     completion_tokens: int
     cost_usd: float
+    segments: tuple[AnswerSegment, ...] = ()
+    refused: bool = False
 
 
 class ModelAPIError(RuntimeError):
@@ -214,13 +231,25 @@ class ModelNotConfiguredError(RuntimeError):
 
 class ModelGateway(Protocol):
     def complete(
-        self, *, model: str, system_prompt: str, user_prompt: str
+        self,
+        *,
+        model: str,
+        system_prompt: str,
+        user_prompt: str,
+        question: str = "",
+        passages: Sequence[PromptPassage] = (),
     ) -> Completion: ...
 
 
 class UnconfiguredGateway:
     def complete(
-        self, *, model: str, system_prompt: str, user_prompt: str
+        self,
+        *,
+        model: str,
+        system_prompt: str,
+        user_prompt: str,
+        question: str = "",
+        passages: Sequence[PromptPassage] = (),
     ) -> Completion:
         raise ModelNotConfiguredError("LLM_API_KEY is not configured")
 
@@ -262,7 +291,13 @@ class OpenAICompatibleGateway:
             return client.post(self._endpoint, headers=headers, json=payload)
 
     def complete(
-        self, *, model: str, system_prompt: str, user_prompt: str
+        self,
+        *,
+        model: str,
+        system_prompt: str,
+        user_prompt: str,
+        question: str = "",
+        passages: Sequence[PromptPassage] = (),
     ) -> Completion:
         try:
             response = self._post(
@@ -340,6 +375,7 @@ class Router:
         large: ModelSpec,
         system_prompt: str,
         prompt_version: str = PROMPT_VERSION,
+        max_classification: Role = Role.ADMIN,
     ) -> None:
         if small.tier != "small" or large.tier != "large":
             raise ValueError("small/large model specs have the wrong tiers")
@@ -350,6 +386,7 @@ class Router:
         }
         self._system_prompt = system_prompt
         self._prompt_version = prompt_version
+        self._max_classification = max_classification
 
     def route(self, question: str) -> RoutingDecision:
         folded = _fold(question)
@@ -368,6 +405,8 @@ class Router:
     def generate(
         self, *, question: str, passages: Sequence[PromptPassage]
     ) -> RouterResult:
+        if any(not can_access(self._max_classification, p.classification) for p in passages):
+            raise ValueError("passage above LLM cap")
         decision = self.route(question)
         primary = self._specs[decision.tier]
         fallback_tier: Literal["small", "large"] = (
@@ -381,6 +420,8 @@ class Router:
                 model=primary.model,
                 system_prompt=self._system_prompt,
                 user_prompt=user_prompt,
+                question=question,
+                passages=passages,
             )
             chosen = primary
             fallback_used = False
@@ -390,6 +431,8 @@ class Router:
                 model=fallback.model,
                 system_prompt=self._system_prompt,
                 user_prompt=user_prompt,
+                question=question,
+                passages=passages,
             )
             chosen = fallback
             fallback_used = True
@@ -413,4 +456,12 @@ class Router:
             prompt_tokens=completion.prompt_tokens,
             completion_tokens=completion.completion_tokens,
             cost_usd=cost_usd,
+            segments=completion.segments,
+            refused=_is_refusal(completion),
         )
+
+
+def _is_refusal(completion: Completion) -> bool:
+    if REFUSAL_TEXT in completion.text:
+        return True
+    return bool(completion.segments) and not any(s.citations for s in completion.segments)
