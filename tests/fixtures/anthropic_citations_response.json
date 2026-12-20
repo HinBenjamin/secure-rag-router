@@ -1,0 +1,41 @@
+{
+  "id": "msg_test",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-haiku-5-5",
+  "content": [
+    {
+      "type": "text",
+      "text": "La DJA du glyphosate est de 0,5 mg/kg.",
+      "citations": [
+        {
+          "type": "search_result_location",
+          "cited_text": "Glyphosate : dose journalière admissible (DJA) 0,5 mg/kg.",
+          "source": "a.pdf#page=1",
+          "title": "Avis A, p. 1",
+          "search_result_index": 0,
+          "start_block_index": 0,
+          "end_block_index": 1
+        }
+      ]
+    },
+    {"type": "text", "text": " Par ailleurs, "},
+    {
+      "type": "text",
+      "text": "une limite de résidus est fixée pour les céréales.",
+      "citations": [
+        {
+          "type": "search_result_location",
+          "cited_text": "Glyphosate : limite maximale de résidus dans les céréales.",
+          "source": "a.pdf#page=2",
+          "title": "Avis A, p. 2",
+          "search_result_index": 1,
+          "start_block_index": 0,
+          "end_block_index": 1
+        }
+      ]
+    }
+  ],
+  "stop_reason": "end_turn",
+  "usage": {"input_tokens": 900, "output_tokens": 60}
+}
