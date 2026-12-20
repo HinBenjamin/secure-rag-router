@@ -129,3 +129,8 @@ def test_values_page_never_says_absent_or_deposited() -> None:
     assert "version du " in html and "déposée il y a" not in html  # the age counts from the version date
     assert "premières substances" in html  # the search shows 50 at most
     assert 'value.raison' in html and 'value.etat === "a_verifier" && value.raison' not in html  # doubts always shown
+
+
+def test_values_page_shows_change_notes() -> None:
+    html = (Path(__file__).resolve().parents[1] / "src/api/static/values.html").read_text(encoding="utf-8")
+    assert "change.note" in html  # « peut-être renommée en … : vérifier » under the change

@@ -157,6 +157,7 @@
     function changeLine(change) {
       var text = sourceName(change.source) + " " + change.version + " · " + (KINDS[change.genre] || change.genre);
       if (change.avant || change.apres) text += " : " + (change.avant || "—") + " → " + (change.apres || "—");
+      if (change.note) text += " · " + change.note;  // a possible rename: shown, never merged
       return text;
     }
 

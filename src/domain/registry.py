@@ -68,6 +68,7 @@ class ChangeInfo(BaseModel):
     classification: Role
     fichier: str = Field(min_length=1, max_length=200)
     nouveau: bool
+    note: str = Field(default="", max_length=200)  # « peut-être renommée en … : vérifier »; never a merge
 
 
 class SubstanceSummary(BaseModel):

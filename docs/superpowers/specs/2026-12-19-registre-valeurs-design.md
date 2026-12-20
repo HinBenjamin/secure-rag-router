@@ -35,7 +35,7 @@ La règle du projet ne change pas :
 | **Santé Canada** | Excel (`appendix-1.xlsx`), aussi en tableau HTML | nom (et sigle), substance active d'origine, CAS (souvent vide), structure en image | une date par ligne (« Date most recently published ») ; version du 2026-03-11 | oui |
 | **FDA** | tableaux HTML sur la page (tableau 1 : environ 230 lignes ; tableaux des limites provisoires et des valeurs propres à une substance) | nom, substance d'origine, catégorie de puissance ; structure par un lien vers une image | **table des révisions** (révision, nitrosamine, changement, date) ; tableau 1 mis à jour le 24/09/2026 | oui (nombre de lignes : non compté) |
 | **TGA** (Australie) | PDF et DOCX | non vérifié | table des révisions, selon la recherche | **non** : le site refuse les lectures automatiques (403) |
-| **EMA** | annexe 1 du document questions-réponses, en PDF ; révision 22 de novembre 2026 | non vérifié | non vérifié | **non** : PDF non lu |
+| **EMA** | annexe 1 en Excel (l'ancienne adresse du PDF y redirige), deux onglets ; Rev. 14 du 2026-10-01 | nom, IUPAC, SMILES, CAS (souvent « NA »), synonymes et sigles, substance d'origine | une date de publication par ligne, avec les marques « (new) » et « (update…) » | oui (2026-12-20, 4 versions) |
 
 Points à retenir :
 - Unité commune : ng/jour.
@@ -231,7 +231,7 @@ Liste TGA : version du 2026-01-29, il y a 324 jours. Vérifier s'il existe une v
 |---|---|---|
 | Santé Canada | openpyxl sur `appendix-1.xlsx` | Les colonnes sont reliées par leur en-tête, pas par leur position. Les appels de note dans la colonne « AI limit (ng/day) » sont retirés de la valeur et gardés dans `precision`. |
 | FDA | `html.parser` sur la page enregistrée | Les tableaux sont reconnus par leur titre (tableau 1 ; limites provisoires → `precision` « provisoire » ; valeurs propres à une substance). Les marques `#` et `**` vont dans `precision`. |
-| EMA | Docling sur le PDF de l'annexe, puis double lecture pypdf | Format non vérifié : à confirmer sur le fichier réel avant d'écrire ce lecteur. |
+| EMA | openpyxl sur l'annexe 1 Excel | Voir le design court `2026-12-20-registre-ema-design.md` : « NMI », formule SMILES, cases à deux noms, avertissement de renommage. |
 | TGA | Docling sur le DOCX (structuré) ; sinon le PDF avec double lecture | Format non vérifié. |
 
 - Une colonne attendue qui manque fait mettre le fichier de côté (§5.4).
@@ -333,7 +333,7 @@ Pour les DJA, la valeur « en vigueur » d'une source est la plus récente : pou
 
 ## 10. Questions ouvertes
 
-- **Formats EMA et TGA :** non vérifiés (PDF illisible par l'outil de lecture, site TGA fermé aux robots). Il faut les ouvrir à la main avant d'écrire leurs lecteurs.
+- **Format TGA :** non vérifié (site fermé aux robots). Il faut l'ouvrir à la main avant d'écrire son lecteur. Le format EMA a été vérifié le 2026-12-20 : c'est un fichier Excel.
 - **Licences des listes :** aucune condition de réutilisation n'est visible chez Santé Canada et la FDA. Les pages des gouvernements sont en général réutilisables, mais c'est à confirmer avant toute présentation commerciale.
 - **Avis ANSES sur HAL :** licence CC BY-NC-ND (pas d'usage commercial). Un client payant devrait faire tourner l'outil sur ses propres copies.
 - **Claire (simulation) :** veut-elle ARfD et AOEL juste après la DJA ?

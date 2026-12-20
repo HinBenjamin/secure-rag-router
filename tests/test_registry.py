@@ -132,3 +132,23 @@ def test_two_rows_of_one_source_count_once_in_the_vote() -> None:
     fiche = registry.fiche("cas:x", Role.ADMIN, date(2026, 10, 1))
     assert [(v.source, v.origine, v.ecart) for v in fiche.en_vigueur] == [
         ("FDA", "", True), ("SC", "Amitriptyline", True), ("SC", "Nortriptyline", True)]
+
+
+def test_change_note_is_loaded(tmp_path: Path) -> None:
+    import json
+
+    (tmp_path / "v.jsonl").write_text(_value("EMA", "2026-10-01", "nom:x", "x", "400").model_dump_json() + "\n", encoding="utf-8")
+    base = {k: v for k, v in _change("EMA", "2026-10-01", "nom:x", "x", "retrait").model_dump().items() if k != "note"}
+    note = "peut-être renommée en « y » (même médicament d'origine, même limite) : vérifier"
+    (tmp_path / "c.jsonl").write_text(json.dumps({**base, "note": note}) + "\n" + json.dumps(base) + "\n", encoding="utf-8")
+    registry = Registry.from_jsonl(tmp_path / "v.jsonl", tmp_path / "c.jsonl")
+    assert [c.note for c in registry.new_changes(Role.ADMIN)] == [note, ""]
+
+
+def test_nmi_does_not_vote_and_stays_shown() -> None:  # Review Focus 4
+    registry = Registry([_value("EMA", "2026-10-01", "cas:y", "N-nitroso-ramipril", "NMI", unite=""),
+                         _value("FDA", "2026-09-24", "cas:y", "N-nitroso-ramipril", "1500"),
+                         _value("SC", "2026-03-11", "cas:y", "N-nitroso-ramipril", "1500")], [])
+    fiche = registry.fiche("cas:y", Role.PUBLIC, date(2026, 12, 20))
+    assert fiche.desaccord is False
+    assert [(v.valeur, v.ecart) for v in fiche.en_vigueur if v.source == "EMA"] == [("NMI", False)]
