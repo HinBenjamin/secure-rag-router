@@ -74,7 +74,7 @@ Le site doit être mis à jour **avant** le pipeline quand le format des fichier
 ## Ce que le registre ne fait pas
 
 - Il ne télécharge rien : une nouvelle version n'arrive que si quelqu'un la dépose.
-- Il ne couvre pas encore l'EMA ni la TGA.
+- Il ne couvre pas encore la TGA (Australie).
 - Il ne rapproche jamais deux noms parce qu'ils se ressemblent.
 - Il ne dérive pas de limite pour une nitrosamine absente des listes.
 - « Aucune valeur relevée » ne veut pas dire qu'il n'y en a pas : seulement qu'aucune liste déposée n'en donne.
