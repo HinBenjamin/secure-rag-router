@@ -63,7 +63,7 @@ Points à retenir :
 - Marquer « à vérifier » tout chiffre dont la lecture n'est pas sûre (§5.3).
 - Mettre en évidence les désaccords entre sources.
 - Après chaque mise à jour, lister ce qui est nouveau ou a changé.
-- Montrer l'âge de chaque source : « liste FDA déposée il y a 45 jours ».
+- Montrer l'âge de chaque source : « liste FDA : version du 2026-09-24, il y a 45 jours ».
 - Garder les acquis : 0 fuite de droits, aucune connexion sortante, rien de recherché dans les journaux ni dans les adresses.
 
 **Non-objectifs (v1)**
@@ -196,11 +196,11 @@ En vigueur
 │ EMA      │ 37 ng/day    │             │ 2026-11 (r22) │ lu deux fois · page 31     │
 │ FDA      │ 37 ng/day    │ catégorie 1 │ 2026-09-24    │ lu dans la liste officielle│
 │ S. Canada│ 18 ng/day    │             │ 2026-03-11    │ lu dans la liste officielle│
-│ TGA      │ —            │             │ 2026-01-29    │ absente de la liste        │
+│ TGA      │ —            │             │ 2026-01-29    │ non trouvée sous ce nom    │
 └──────────┴──────────────┴─────────────┴───────────────┴────────────────────────────┘
 Historique : FDA 2025-06-10 → 1500 ng/day · FDA 2026-03-19 → 37 ng/day   [voir tout]
 
-Liste TGA déposée il y a 324 jours : vérifier s'il existe une version plus récente.
+Liste TGA : version du 2026-01-29, il y a 324 jours. Vérifier s'il existe une version plus récente.
 ```
 
 *(Chiffres de la maquette : illustration, pas des données vérifiées.)*

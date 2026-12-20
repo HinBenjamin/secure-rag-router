@@ -121,3 +121,11 @@ def test_values_page_is_served_without_cache(logged_values_client: TestClient) -
 def test_search_page_links_to_registry_and_rejected_lists() -> None:
     html = (Path(__file__).resolve().parents[1] / "src/api/static/search.html").read_text(encoding="utf-8")
     assert 'href="/valeurs"' in html and "rejected_lists" in html
+
+
+def test_values_page_never_says_absent_or_deposited() -> None:
+    html = (Path(__file__).resolve().parents[1] / "src/api/static/values.html").read_text(encoding="utf-8")
+    assert "non trouvée sous ce nom" in html and "absente de la liste" not in html  # a synonym may hold the value
+    assert "version du " in html and "déposée il y a" not in html  # the age counts from the version date
+    assert "premières substances" in html  # the search shows 50 at most
+    assert 'value.raison' in html and 'value.etat === "a_verifier" && value.raison' not in html  # doubts always shown

@@ -122,3 +122,13 @@ def test_fiche_cas_comes_from_any_source_that_gives_it() -> None:
 
 def test_origin_change_is_a_known_kind() -> None:
     assert _change("SC", "2026-03-11", "cas:73486-81-4", "x", "origine").genre == "origine"
+
+
+def test_two_rows_of_one_source_count_once_in_the_vote() -> None:
+    # Health Canada lists N-nitroso-nortriptyline twice (amitriptyline, nortriptyline): two agencies, a tie
+    registry = Registry([_value("SC", "2026-03-11", "cas:x", "N", "18", origine="Amitriptyline"),
+                         _value("SC", "2026-03-11", "cas:x", "N", "18", origine="Nortriptyline"),
+                         _value("FDA", "2026-09-24", "cas:x", "N", "26.5")], [])
+    fiche = registry.fiche("cas:x", Role.ADMIN, date(2026, 10, 1))
+    assert [(v.source, v.origine, v.ecart) for v in fiche.en_vigueur] == [
+        ("FDA", "", True), ("SC", "Amitriptyline", True), ("SC", "Nortriptyline", True)]

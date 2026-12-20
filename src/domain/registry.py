@@ -79,6 +79,7 @@ class SubstanceSummary(BaseModel):
 
 class CurrentValue(BaseModel):
     source: str
+    origine: str = ""
     version: str
     valeur: str = ""
     unite: str = ""
@@ -229,7 +230,7 @@ class Registry:
                 current.append(CurrentValue(source=source, version=latest[source], absente=True))
         numbers = [(c, to_ng_per_day(c.valeur, c.unite, c.source)) for c in current if not c.absente]
         comparable = [(c, _same(n)) for c, n in numbers if n is not None]
-        counts = Counter(n for _, n in comparable)
+        counts = Counter(n for _, n in {(c.source, n) for c, n in comparable})  # one vote per source and value
         desaccord = len(counts) > 1
         if desaccord:
             top = counts.most_common(2)

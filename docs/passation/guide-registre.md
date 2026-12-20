@@ -30,7 +30,9 @@ nom,cas,autres_noms
 N-nitrosodimethylamine,62-75-9,NDMA;Dimethylnitrosamine
 ```
 
-`autres_noms` : séparés par des points-virgules. Le fichier est pris en compte la nuit suivante.
+`autres_noms` : séparés par des points-virgules. Le fichier est pris en compte la nuit suivante. Dans Excel, l'enregistrer de préférence en « CSV UTF-8 (délimité par des virgules) » (le CSV avec points-virgules d'Excel français est aussi lu). Sans les colonnes `nom`, `cas` et `autres_noms`, il est mis de côté (« liste non intégrée : nitrosamines.csv ») et les fiches restent séparées.
+
+Quand une agence écrit deux noms dans une même case (« … aka … », « … or … »), le registre prend les deux : pas besoin de les ajouter.
 
 ## Lire une fiche
 
@@ -38,13 +40,15 @@ Chercher un nom, un sigle ou un numéro CAS. Si une seule substance correspond, 
 
 - **En vigueur** : une ligne par agence, avec la limite de sa dernière liste déposée. Le nom de l'agence ouvre sa page officielle. Sous le chiffre, la ligne de la liste, recopiée telle quelle.
 - **⚠ sources en désaccord** : les agences ne donnent pas le même chiffre (après conversion en ng/jour). La valeur minoritaire est surlignée ; à égalité, toutes le sont.
-- **absente de la liste** : la dernière liste de cette agence ne contient pas cette substance.
+- **non trouvée sous ce nom** : la dernière liste de cette agence ne contient pas ce nom. Elle peut donner la limite sous un synonyme (salbutamol / albuterol) : chercher l'autre nom, puis l'ajouter à `nitrosamines.csv`.
+- Sous le nom de l'agence, le **médicament d'origine** : une agence peut inscrire la même nitrosamine pour plusieurs médicaments, une ligne chacun.
 - **Limites provisoires** : à part, jamais comparées aux limites définitives.
 - **État** de chaque chiffre :
   - « lu dans la liste officielle » : lu dans le tableau de l'agence ;
-  - « à vérifier sur la source » : le registre n'a pas trouvé de nombre (par exemple « voir note ») ; lire la liste avant de citer.
+  - « à vérifier sur la source » : le registre n'a pas trouvé de nombre (par exemple « voir note ») ; lire la liste avant de citer ;
+  - « deux numéros CAS publiés pour ce nom » : une liste a changé le CAS de cette substance d'une version à l'autre (souvent une coquille corrigée). Le registre garde une seule fiche, rangée sous le nom ; vérifier le CAS sur la source avant de le citer.
 - **Historique** : les changements d'une version à l'autre (ajout, retrait, valeur, précision, ou même limite inscrite pour un autre médicament : « substance d'origine changée »).
-- **« Liste … déposée il y a N jours »** : la dernière version déposée a plus de 60 jours. Vérifier sur le site de l'agence s'il en existe une plus récente.
+- **« Liste … : version du …, il y a N jours »** : la dernière version déposée date de plus de 60 jours. Vérifier sur le site de l'agence s'il en existe une plus récente. Certaines agences ne mettent leur liste à jour que quelques fois par an : l'avertissement peut rester affiché même si la liste déposée est la plus récente.
 
 ## Ligne de mise à jour
 

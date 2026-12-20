@@ -125,13 +125,15 @@
       } else {
         cell.textContent = sourceName(value.source);
       }
+      if (value.origine) cell.append(el("p", "extract", value.origine));  // one agency may list a limit per drug
       return cell;
     }
 
     function stateText(value) {
-      if (value.absente) return "absente de la liste";
+      // a synonym may hold the value: never say the agency has none
+      if (value.absente) return "non trouvée sous ce nom dans cette version : chercher un synonyme";
       var text = STATES[value.etat] || value.etat;
-      if (value.etat === "a_verifier" && value.raison) text += " : " + value.raison;
+      if (value.raison) text += (value.etat === "a_verifier" ? " : " : " · ") + value.raison;
       if (value.pages && value.pages.length) text += " · page " + value.pages.join(", ");
       return text;
     }
@@ -187,8 +189,8 @@
         }
       }
       fiche.sources.filter(function (s) { return s.ancienne; }).forEach(function (s) {
-        card.append(el("p", "warn", "Liste " + sourceName(s.source) + " déposée il y a " + s.age_jours
-          + " jours : vérifier s'il existe une version plus récente."));
+        card.append(el("p", "warn", "Liste " + sourceName(s.source) + " : version du " + s.version + ", il y a " + s.age_jours
+          + " jours. Vérifier s'il existe une version plus récente."));
       });
       statusEl.textContent = "";
       results.replaceChildren(card);
@@ -234,7 +236,8 @@
           statusEl.textContent = "Aucune valeur relevée pour « " + query + " » dans les sources auxquelles vous avez accès. Cela ne veut pas dire qu'il n'y en a pas.";
           return;
         }
-        statusEl.textContent = found.length + " substances correspondent :";
+        statusEl.textContent = found.length >= 50 ? "Les 50 premières substances (précisez la recherche) :"
+          : found.length + " substances correspondent :";
         results.replaceChildren(candidateList(found));
       } catch (e) { showError("Service injoignable. Réessayez."); }
     }
