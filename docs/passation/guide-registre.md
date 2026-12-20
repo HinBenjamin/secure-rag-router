@@ -55,7 +55,7 @@ Chercher un nom, un sigle ou un numéro CAS. Si une seule substance correspond, 
   - « case vide dans la liste » : l'agence n'a rien écrit dans la case de la limite ; lire la note de la ligne ;
   - « deux numéros CAS publiés pour ce nom » : une liste a changé le CAS de cette substance d'une version à l'autre (souvent une coquille corrigée). Le registre garde une seule fiche, rangée sous le nom ; vérifier le CAS sur la source avant de le citer.
 - **Historique** : les changements d'une version à l'autre (ajout, retrait, valeur, précision, ou même limite inscrite pour un autre médicament : « substance d'origine changée »).
-- **« … et … : deux lignes d'une même liste, pas réunies »** (liste des avertissements de la page) : un synonyme, un CAS ou une formule reliait deux noms qu'une agence publie sur deux lignes séparées. Le registre les garde à part. Rien à faire, sauf si l'équipe sait que c'est une seule molécule.
+- **« … et … : deux lignes d'une même liste, pas réunies »** (liste des avertissements de la page) : un synonyme, un CAS ou une formule reliait deux noms qu'une agence publie sur deux lignes séparées. Le registre les garde à part, et ces noms perdent alors aussi leurs autres rapprochements (CAS, `nitrosamines.csv`) : chacun est rangé sous son seul nom. Une ligne de `nitrosamines.csv` ne peut pas réunir deux noms qu'une liste publie sur deux lignes. Si l'équipe pense que c'est une seule molécule, il faut le signaler au développeur.
 - **« peut-être renommée en … : vérifier »** : une substance a disparu d'une version, et une autre est apparue le même jour, pour le même médicament et avec la même limite. C'est souvent un renommage (l'EMA a renommé une vingtaine de lignes en octobre 2026). Le registre ne réunit rien : vérifier sur la liste, et si c'est bien la même molécule, ajouter les deux noms à `nitrosamines.csv`.
 - **« Liste … : version du …, il y a N jours »** : la dernière version déposée date de plus de 60 jours. Vérifier sur le site de l'agence s'il en existe une plus récente. Certaines agences ne mettent leur liste à jour que quelques fois par an : l'avertissement peut rester affiché même si la liste déposée est la plus récente.
 
@@ -66,6 +66,10 @@ Sous le titre : « Mise à jour du 19/12 à 02:00 · 3 changements ».
 - **« 3 changements »** : les changements trouvés dans les listes déposées depuis la mise à jour précédente. Cliquer pour les voir, par agence.
 - **« 1 liste non intégrée : listes/fda/… »** : un fichier n'a pas pu être lu (nom sans date, format inattendu, ou version qui a perdu plus de 10 % des lignes de la précédente, ce qui fait penser à une page mal enregistrée). L'agence garde sa version précédente. Vérifier le fichier, sinon voir avec la DSI.
 - **« Registre indisponible »** : aucune liste n'a encore été publiée.
+
+## Mise à jour du code
+
+Le site doit être mis à jour **avant** le pipeline quand le format des fichiers du registre change (par exemple le champ `note` des changements, ajouté avec l'EMA). Le site accepte l'ancien format comme le nouveau ; l'inverse n'est pas vrai : un site trop ancien affiche « Registre indisponible ».
 
 ## Ce que le registre ne fait pas
 
