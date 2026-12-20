@@ -36,7 +36,7 @@ N-nitrosodimethylamine,62-75-9,NDMA;Dimethylnitrosamine
 
 Quand une agence écrit deux noms dans une même case (« … aka … », « … or … »), le registre prend les deux : pas besoin de les ajouter. Les synonymes de la colonne « Synonym » de l'EMA sont pris aussi.
 
-Exception : quand l'EMA écrit deux noms séparés par « / » (« N-nitroso-pseudoephedrine / N-nitrosoephedrine »), ce sont deux molécules qui partagent une limite. Le registre fait une fiche pour chacune.
+Exception : quand l'EMA écrit deux noms séparés par « / » (« N-nitroso-pseudoephedrine / N-nitrosoephedrine »), ce sont souvent deux molécules qui partagent une limite. Le registre fait une ligne pour chacune, sans leur donner le CAS de la case (un seul numéro pour deux molécules). Si une autre version ou une autre liste les relie, il les réunit, sauf si une liste les publie sur deux lignes (la FDA le fait pour ces deux-là).
 
 ## Lire une fiche
 
@@ -55,6 +55,7 @@ Chercher un nom, un sigle ou un numéro CAS. Si une seule substance correspond, 
   - « case vide dans la liste » : l'agence n'a rien écrit dans la case de la limite ; lire la note de la ligne ;
   - « deux numéros CAS publiés pour ce nom » : une liste a changé le CAS de cette substance d'une version à l'autre (souvent une coquille corrigée). Le registre garde une seule fiche, rangée sous le nom ; vérifier le CAS sur la source avant de le citer.
 - **Historique** : les changements d'une version à l'autre (ajout, retrait, valeur, précision, ou même limite inscrite pour un autre médicament : « substance d'origine changée »).
+- **« … et … : deux lignes d'une même liste, pas réunies »** (liste des avertissements de la page) : un synonyme, un CAS ou une formule reliait deux noms qu'une agence publie sur deux lignes séparées. Le registre les garde à part. Rien à faire, sauf si l'équipe sait que c'est une seule molécule.
 - **« peut-être renommée en … : vérifier »** : une substance a disparu d'une version, et une autre est apparue le même jour, pour le même médicament et avec la même limite. C'est souvent un renommage (l'EMA a renommé une vingtaine de lignes en octobre 2026). Le registre ne réunit rien : vérifier sur la liste, et si c'est bien la même molécule, ajouter les deux noms à `nitrosamines.csv`.
 - **« Liste … : version du …, il y a N jours »** : la dernière version déposée date de plus de 60 jours. Vérifier sur le site de l'agence s'il en existe une plus récente. Certaines agences ne mettent leur liste à jour que quelques fois par an : l'avertissement peut rester affiché même si la liste déposée est la plus récente.
 
