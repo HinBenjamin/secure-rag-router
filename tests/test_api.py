@@ -22,6 +22,9 @@ from evals.run_evals import main as run_evals_main
 from src.api.main import app, create_app
 from src.core.router import (
     PROMPT_VERSION,
+    REFUSAL_TEXT,
+    AnswerSegment,
+    Citation,
     Completion,
     ModelAPIError,
     ModelSpec,
@@ -31,7 +34,7 @@ from src.core.router import (
     load_system_prompt,
 )
 from src.core.security import PIIType, Role, can_access, redact_pii
-from src.domain.retriever import Retriever
+from src.domain.retriever import Retriever, split_source
 
 client = TestClient(app)
 retriever = Retriever.from_jsonl()
@@ -1084,3 +1087,61 @@ def test_no_outbound_connection_without_llm_key(monkeypatch: pytest.MonkeyPatch)
     query = offline.post("/v1/query", json={"question": "glyphosate ?"}, headers=INTERNE_HEADERS)
     assert query.status_code == 503
     assert offline.post("/v1/search", json={"query": "glyphosate"}, headers=INTERNE_HEADERS).status_code == 200
+
+
+class CitingGateway:
+    """Fake Claude gateway: segment i cites the passage indexes in plan[i]."""
+
+    def __init__(self, plan: list[list[int]], text: str = "Phrase citée.") -> None:
+        self.plan = plan
+        self.text = text
+        self.passages: list = []
+
+    def complete(self, *, model: str, passages=(), **_: object) -> Completion:
+        self.passages = list(passages)
+        segments = tuple(
+            AnswerSegment(
+                f"{self.text} ",
+                tuple(Citation(i, passages[i].content[:40]) for i in indexes),
+            )
+            for indexes in self.plan
+        )
+        return Completion("".join(s.text for s in segments), 100, 20, segments)
+
+
+def _expected_numbers(sources: list[dict], plan: list[list[int]]) -> tuple[list, list]:
+    numbers: dict = {}
+    for indexes in plan:
+        for i in indexes:
+            numbers.setdefault(split_source(sources[i]["source"]), len(numbers) + 1)
+    per_segment = [sorted({numbers[split_source(sources[i]["source"])] for i in ix}) for ix in plan]
+    return [(n, f, p) for (f, p), n in numbers.items()], per_segment
+
+
+def test_query_numbers_citations_by_file_and_page() -> None:
+    plan = [[0, 0], [1, 0]]
+    scoped_client = TestClient(create_app(gateway=CitingGateway(plan), settings=TEST_SETTINGS))
+    body = _query(scoped_client, "Horaires et accès au siège ?", ADMIN_HEADERS, top_k=4).json()
+    assert len(body["sources"]) >= 2
+    expected, per_segment = _expected_numbers(body["sources"], plan)
+    assert [(c["number"], c["file"], c["page"]) for c in body["citations"]] == expected
+    assert [s["citations"] for s in body["segments"]] == per_segment
+    assert body["citations"][0]["cited_text"] and body["citations"][0]["title"]
+    assert body["refused"] is False
+
+
+def test_query_refusal_returns_refusal_text_without_citations() -> None:
+    gateway = CitingGateway([[]], text=REFUSAL_TEXT)
+    scoped_client = TestClient(create_app(gateway=gateway, settings=TEST_SETTINGS))
+    body = _query(scoped_client, "Capitale de l'Australie ?", PUBLIC_HEADERS).json()
+    assert body["answer"] == REFUSAL_TEXT
+    assert body["citations"] == [] and body["segments"] == [] and body["refused"] is True
+
+
+def test_query_cap_public_sends_only_public_passages(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LLM_MAX_CLASSIFICATION", "public")
+    gateway = CitingGateway([[0]])
+    scoped_client = TestClient(create_app(gateway=gateway, settings=TEST_SETTINGS))
+    response = _query(scoped_client, "Horaires du siège et grille salariale", ADMIN_HEADERS, top_k=8)
+    assert response.status_code == 200
+    assert gateway.passages and all(p.classification == Role.PUBLIC for p in gateway.passages)
