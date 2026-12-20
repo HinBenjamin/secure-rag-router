@@ -47,6 +47,10 @@
     .page-ref { font-weight: 600; }
     .extract { margin: 0; white-space: pre-wrap; }
     mark { background: var(--mark); padding: 0 1px; }
+    .answer { border-color: var(--accent); }
+    .answer-text { margin: 8px 0 12px; }
+    .cite { margin: 0 2px; font-size: 0.85rem; }
+    .answer-sources { margin: 0; padding-left: 0; list-style: none; color: var(--muted); font-size: 0.9rem; }
     #more { margin-top: 8px; }
     dialog { max-width: 720px; width: calc(100% - 40px); border: 1px solid var(--line); border-radius: 12px; padding: 24px; }
     dialog::backdrop { background: rgba(23, 33, 28, 0.4); }
@@ -69,11 +73,13 @@
     <div class="search-row">
       <input type="search" id="q" name="q" required minlength="2" maxlength="200" autocomplete="off" placeholder="glyphosate LMR, 94-75-7, 2021-SA-0123…">
       <button class="primary" type="submit">Rechercher</button>
+      <button type="button" id="ask">Poser la question</button>
     </div>
     <p class="hint">Tous les termes doivent figurer sur la même page. Majuscules et accents sont ignorés.</p>
     <p class="scope" id="scope" hidden><span id="scope-label"></span> · <button type="button" class="link" id="scope-clear">Chercher dans tous les avis</button></p>
   </form>
 
+  <section class="avis answer" id="answer" aria-live="polite" hidden></section>
   <p id="status" role="status" aria-live="polite"></p>
   <div id="results"></div>
   <button id="more" type="button" hidden>Afficher les résultats suivants</button>
@@ -105,11 +111,18 @@
     var dialog = document.getElementById("fiche");
     var current = { query: "", offset: 0, total: 0, shown: 0, groups: {} };
     var scope = null;  // { file, title }: search limited to this avis
+    var askButton = document.getElementById("ask");
+    var answerEl = document.getElementById("answer");
+    var myRole = null;
+    var ASK_LABEL = "Poser la question";
 
     function setScope(next) {
       scope = next;
       document.getElementById("scope-label").textContent = scope ? "Recherche limitée à : " + scope.title : "";
       document.getElementById("scope").hidden = !scope;
+      // a generated answer ignores the scope: block it rather than mislead
+      askButton.disabled = !!scope;
+      askButton.title = scope ? "Revenir à tous les avis pour poser une question" : "";
       if (input.value.trim()) form.requestSubmit(); else input.focus();
     }
 
@@ -292,11 +305,69 @@
         var response = await fetch("/v1/me", { headers: headers() });
         if (toLogin(response) || !response.ok) return;
         var me = await response.json();
+        myRole = me.role;
         document.getElementById("who-name").textContent = "Connecté : " + me.display_name + " (" + (ROLES[me.role] || me.role) + ") · ";
         document.getElementById("who").hidden = false;
       } catch (e) { /* the search itself reports the outage */ }
     }
 
+    function showAnswerMessage(message) {
+      answerEl.replaceChildren(el("p", "error", message));
+      answerEl.hidden = false;
+    }
+
+    function renderAnswer(body) {
+      answerEl.replaceChildren(el("p", "meta", "Réponse générée à partir des avis publics — vérifiez les pages citées"));
+      if (myRole && myRole !== "public") {
+        answerEl.appendChild(el("p", "hint", "Les avis internes ne sont pas utilisés pour les réponses générées."));
+      }
+      var text = el("p", "answer-text");
+      answerEl.appendChild(text);
+      if (body.refused) { text.textContent = body.answer; answerEl.hidden = false; return; }
+      var byNumber = {};
+      body.citations.forEach(function (c) { byNumber[c.number] = c; });
+      function citeButton(c) {
+        var b = el("button", "link cite", "[" + c.number + "]");
+        b.type = "button";
+        b.title = avisTitle(c.title) + ", p. " + c.page;
+        b.onclick = function () { openPdf(c.file, c.page); };
+        return b;
+      }
+      body.segments.forEach(function (segment) {
+        text.appendChild(document.createTextNode(segment.text));
+        segment.citations.forEach(function (n) { if (byNumber[n]) text.appendChild(citeButton(byNumber[n])); });
+      });
+      var list = el("ul", "answer-sources");
+      body.citations.forEach(function (c) {
+        var item = el("li");
+        item.appendChild(citeButton(c));
+        item.appendChild(document.createTextNode(" " + avisTitle(c.title) + ", p. " + c.page));
+        list.appendChild(item);
+      });
+      answerEl.appendChild(list);
+      answerEl.hidden = false;
+    }
+
+    async function ask() {
+      var question = input.value.trim();
+      if (question.length < 3) { showAnswerMessage("Question trop courte (3 caractères minimum)."); return; }
+      askButton.disabled = true;  // one request at a time
+      askButton.textContent = "Réponse en cours…";
+      try {
+        var response = await fetch("/v1/query", { method: "POST", headers: headers(), body: JSON.stringify({ question: question }) });
+        if (toLogin(response)) return;
+        if (response.status === 422) showAnswerMessage("Question trop courte (3 caractères minimum).");
+        else if (!response.ok) showAnswerMessage("Les questions sont indisponibles pour le moment ; la recherche fonctionne.");
+        else renderAnswer(await response.json());
+      } catch (e) {
+        showAnswerMessage("Les questions sont indisponibles pour le moment ; la recherche fonctionne.");
+      } finally {
+        askButton.textContent = ASK_LABEL;
+        askButton.disabled = !!scope;
+      }
+    }
+
+    askButton.addEventListener("click", ask);
     loadMe();
     loadStatus();
 
@@ -304,6 +375,7 @@
       event.preventDefault();
       current = { query: input.value.trim(), offset: 0, total: 0, shown: 0, groups: {} };
       results.replaceChildren();
+      answerEl.hidden = true;
       statusEl.textContent = "Recherche…";
       run(0);
     });

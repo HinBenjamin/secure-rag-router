@@ -196,10 +196,25 @@ def test_corpus_path_env_selects_corpus(
     assert body["sources"][0]["source"] == "avis-test.pdf#page=3"
 
 
+SEARCH_HTML_PATH = Path(__file__).resolve().parents[1] / "src" / "api" / "static" / "search.html"
+
+
+def test_search_page_has_ask_mode() -> None:
+    html = SEARCH_HTML_PATH.read_text(encoding="utf-8")
+    for marker in ('id="ask"', "Poser la question", 'fetch("/v1/query"', "Réponse en cours…",
+                   "Réponse générée à partir des avis publics — vérifiez les pages citées",
+                   "Les avis internes ne sont pas utilisés pour les réponses générées.",
+                   "Les questions sont indisponibles pour le moment ; la recherche fonctionne.",
+                   "Question trop courte (3 caractères minimum).",
+                   "Revenir à tous les avis pour poser une question"):
+        assert marker in html
+    assert "innerHTML" not in html
+
+
 def test_search_page_is_served() -> None:
     response = client.get("/recherche", follow_redirects=False)
     assert response.status_code == 303 and response.headers["location"] == "/connexion"
-    html = (Path(__file__).resolve().parents[1] / "src" / "api" / "static" / "search.html").read_text(encoding="utf-8")
+    html = SEARCH_HTML_PATH.read_text(encoding="utf-8")
     for marker in ('id="q"', "/v1/search", "/v1/documents/", "/v1/me", "/deconnexion", "Aucun résultat"):
         assert marker in html
     assert 'name="role"' not in html and "demo-" not in html  # no demo keys in the production page
