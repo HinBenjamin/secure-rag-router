@@ -64,3 +64,15 @@ def test_main_fake_end_to_end(env: Path) -> None:
 def test_main_without_key_exits_2(env: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["--questions", str(env / "q.jsonl"), "--out", str(env / "out.md")]) == 2
     assert "LLM_API_KEY manquante" in capsys.readouterr().err
+
+
+def test_judge_error_is_skipped_not_fatal() -> None:
+    from evals.answers_eval import judge
+    from src.core.router import ModelAPIError
+
+    class Broken:
+        def complete(self, **_):
+            raise ModelAPIError(model="j", status_code=529)
+
+    record = Record(_case("texte"), 200, False, [("a.pdf", 1, "x")], [{"text": "P.", "citations": [1]}], 0.0, 1.0)
+    assert judge(record, Broken(), "j") is None

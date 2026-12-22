@@ -78,3 +78,11 @@ def test_passage_above_cap_never_reaches_gateway() -> None:
 
 def test_v3_prompt_states_the_refusal_phrase() -> None:
     assert REFUSAL_TEXT in load_system_prompt("v3")
+
+
+def test_no_passage_refuses_without_calling_the_model() -> None:
+    router, gw = _router(Completion("x", 1, 1))
+    result = router.generate(question="Q ?", passages=[])
+    assert result.refused and result.answer == REFUSAL_TEXT
+    assert (result.cost_usd, result.prompt_tokens) == (0.0, 0)
+    assert gw.calls == []

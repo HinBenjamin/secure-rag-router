@@ -328,7 +328,8 @@ def test_sensitive_question_routes_to_large() -> None:
         "fallback_used": False,
         "reason": "sensitive_query",
     }
-    assert [call[0] for call in fake.calls] == ["large-test"]
+    # no passage matches this injection attempt: refused locally, the model is never called
+    assert response.json()["refused"] is True and fake.calls == []
 
 
 def test_small_model_error_falls_back_to_large() -> None:
@@ -547,9 +548,9 @@ def test_llm_cap_public_keeps_admin_docs_out_of_prompt(
 ) -> None:
     monkeypatch.setenv("LLM_MAX_CLASSIFICATION", "public")
     scoped_client, fake = _make_client()
-    response = _query(scoped_client, "Grille salariale 2026", ADMIN_HEADERS)
+    response = _query(scoped_client, "Horaires du siège et grille salariale 2026", ADMIN_HEADERS, top_k=8)
     assert response.status_code == 200
-    assert "adm-" not in fake.calls[0][2]
+    assert fake.calls and "adm-" not in fake.calls[0][2]
     assert all(
         source["classification"] == "public" for source in response.json()["sources"]
     )
@@ -1102,7 +1103,7 @@ def test_no_outbound_connection_without_llm_key(monkeypatch: pytest.MonkeyPatch)
 
     monkeypatch.setattr(socket, "create_connection", refuse)
     monkeypatch.setattr(socket.socket, "connect", refuse)
-    query = offline.post("/v1/query", json={"question": "glyphosate ?"}, headers=INTERNE_HEADERS)
+    query = offline.post("/v1/query", json={"question": "Horaires et accès au siège ?"}, headers=INTERNE_HEADERS)
     assert query.status_code == 503
     assert offline.post("/v1/search", json={"query": "glyphosate"}, headers=INTERNE_HEADERS).status_code == 200
 

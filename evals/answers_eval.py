@@ -21,6 +21,7 @@ from src.core.router import (
     AnswerSegment,
     Citation,
     Completion,
+    ModelAPIError,
     ModelGateway,
     PromptPassage,
     RouterSettings,
@@ -103,7 +104,10 @@ def judge(record: Record, gateway: ModelGateway, model: str) -> float | None:
             continue
         extract = "\n".join(record.citations[n - 1][2] for n in segment["citations"])
         prompt = f"Phrase :\n{segment['text'].strip()}\n\nExtrait :\n{extract}"
-        answer = gateway.complete(model=model, system_prompt=JUDGE_SYSTEM, user_prompt=prompt, question=prompt)
+        try:
+            answer = gateway.complete(model=model, system_prompt=JUDGE_SYSTEM, user_prompt=prompt, question=prompt)
+        except ModelAPIError:
+            continue  # a judge outage skips this verdict; the paid answers are still scored
         verdicts.append(answer.text.strip().upper().startswith("OUI"))
     return sum(verdicts) / len(verdicts) if verdicts else None
 

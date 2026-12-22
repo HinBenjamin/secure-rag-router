@@ -156,3 +156,9 @@ def test_non_public_passage_never_leaves() -> None:
     with pytest.raises(ValueError, match="non-public"):
         _complete(_gateway(handler), passages=[PASSAGES[0], internal])
     assert sent == []
+
+
+def test_truncated_answer_raises() -> None:
+    cut = FIXTURE | {"stop_reason": "max_tokens"}
+    with pytest.raises(ModelAPIError):
+        _complete(_gateway(lambda request: httpx2.Response(200, json=cut)))

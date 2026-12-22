@@ -414,6 +414,8 @@ class AnthropicGateway:
             raise ModelAPIError(model=model, status_code=response.status_code)
         try:
             data = response.json()
+            if data.get("stop_reason") == "max_tokens":
+                raise ValueError("answer cut at max_tokens")  # never show a partial answer as complete
             segments = tuple(
                 AnswerSegment(
                     text=block["text"],
@@ -532,29 +534,33 @@ class Router:
         )
         fallback = self._specs[fallback_tier]
         user_prompt = _build_user_prompt(question, passages)
+        chosen = primary
+        fallback_used = False
+        reason: str = decision.reason
 
-        try:
-            completion = self._gateway.complete(
-                model=primary.model,
-                system_prompt=self._system_prompt,
-                user_prompt=user_prompt,
-                question=question,
-                passages=passages,
-            )
-            chosen = primary
-            fallback_used = False
-            reason: str = decision.reason
-        except ModelAPIError:
-            completion = self._gateway.complete(
-                model=fallback.model,
-                system_prompt=self._system_prompt,
-                user_prompt=user_prompt,
-                question=question,
-                passages=passages,
-            )
-            chosen = fallback
-            fallback_used = True
-            reason = f"{decision.tier}_model_error"
+        if not passages:
+            # Nothing to answer from: refuse here, the question never leaves.
+            completion = Completion(REFUSAL_TEXT, 0, 0)
+        else:
+            try:
+                completion = self._gateway.complete(
+                    model=primary.model,
+                    system_prompt=self._system_prompt,
+                    user_prompt=user_prompt,
+                    question=question,
+                    passages=passages,
+                )
+            except ModelAPIError:
+                completion = self._gateway.complete(
+                    model=fallback.model,
+                    system_prompt=self._system_prompt,
+                    user_prompt=user_prompt,
+                    question=question,
+                    passages=passages,
+                )
+                chosen = fallback
+                fallback_used = True
+                reason = f"{decision.tier}_model_error"
 
         cost_usd = round(
             (
