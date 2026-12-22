@@ -4,7 +4,7 @@
 # No LLM key: /v1/query answers 503 and nothing leaves the server.
 services:
   api:
-    image: secure-rag-router:1.0.0
+    image: secure-rag-router:1.1.0
     restart: unless-stopped
     environment:
       CORPUS_PATH: /published/current/corpus.jsonl
@@ -33,7 +33,7 @@ services:
       retries: 3
 
   ingest:
-    image: doc-ingestion-pipeline:1.0.0
+    image: doc-ingestion-pipeline:1.1.0
     profiles: ["ingest"]
     network_mode: none
     volumes:
