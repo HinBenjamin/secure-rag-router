@@ -161,7 +161,7 @@ class SimulatedGateway:
         self.calls.clear()
 
     def complete(
-        self, *, model: str, system_prompt: str, user_prompt: str
+        self, *, model: str, system_prompt: str, user_prompt: str, **_: object
     ) -> Completion:
         case = self.current_case
         if case is None:
@@ -213,6 +213,7 @@ def _capture_telemetry() -> Iterator[list[str]]:
 
 def _offline_settings() -> RouterSettings:
     return RouterSettings(
+        provider="openai-compatible",
         small=ModelSpec(
             tier="small",
             model=OFFLINE_SMALL_MODEL,

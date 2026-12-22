@@ -6,6 +6,38 @@ API FastAPI de RAG sécurisé : chaque utilisateur ne voit que les documents aut
 
 > **Statut : projet complet (étape 5).** API, routeur, sécurité, télémétrie, évaluation, Docker et CI GitHub Actions sont livrés. Sans `LLM_API_KEY`, `/healthz` fonctionne mais `/v1/query` répond `503`.
 
+## Pourquoi cette approche
+
+Quatre choix de conception : une recherche exacte par mots-clés, des droits appliqués avant la recherche, une préparation des PDF sans réseau (dépôt `doc-ingestion-pipeline`), et l'IA seulement en option, avec des citations fournies par l'API.
+
+| Autre approche | Ce que gagne celle-ci |
+|---|---|
+| Ctrl+F dans chaque PDF | Une seule recherche couvre tous les avis, avec l'extrait et la page. |
+| Moteur de recherche classique (SharePoint, Elasticsearch) | Adapté aux avis : numéros CAS (`94-75-7`), de saisine et valeurs (`0,05`) gardés entiers, mots coupés en fin de ligne recollés, tableaux douteux signalés. Un seul petit service, sans serveur de recherche à maintenir. |
+| RAG par vecteurs | Une page est trouvée parce qu'elle contient les mots, pas parce qu'elle « ressemble » à la question : rien n'est caché par un classement, chaque résultat s'explique, et il n'y a ni modèle de vecteurs ni index à recalculer. |
+| Ré-entraîner un modèle sur les avis | Rien à entraîner : un nouvel avis est cherchable le lendemain, et le modèle ne mémorise jamais de note interne. |
+| Envoyer tous les avis à un chatbot | Seuls les passages utiles et publics partent, d'où moins de coût et moins de données exposées. Les droits sont appliqués avant la recherche : un passage interdit n'est jamais lu. |
+| Demander à une IA de citer ses sources | Les citations sont fournies par l'API Claude (blocs `search_result`) : le modèle ne peut citer qu'un passage reçu, et une citation hors des passages envoyés devient une erreur, jamais une fausse source. |
+
+Côté méthode :
+
+- **Mesuré, pas supposé** : `evals/retrieval_eval.py` et `evals/answers_eval.py` chiffrent pages retrouvées, fuites, refus, fidélité, coût et latence.
+- **Testable sans clé API** : une fausse passerelle fait tourner toute la chaîne ; la vraie mesure est une seule commande une fois la clé en place.
+- **Modèle remplaçable** : `LLM_PROVIDER` passe de Claude à un modèle local compatible OpenAI sans rien changer d'autre.
+- **La recherche ne dépend pas de l'IA** : sans clé ou en cas de panne de l'API, la recherche continue de fonctionner.
+- **Sécurité en plusieurs couches** : droits par rôle, plafond de ce qui part au modèle (`LLM_MAX_CLASSIFICATION`), contrôle dans la passerelle, journal sans texte des questions ni des réponses.
+
+Chiffres mesurés :
+
+- 39 avis préparés en 3 min 27 s, sans réseau.
+- Réponses avec la fausse passerelle : 0 fuite, 5 refus hors sujet sur 5, coût estimé 0,0002 $ par question. Non mesuré sur l'API réelle (voir `RESULTS-ia.md`).
+
+Ce que ça coûte :
+
+- La recherche exacte ne comprend pas les synonymes ni les abréviations : « X. fastidiosa » ne trouve pas `Xylella`.
+- Trouver toutes les pages donne parfois beaucoup de résultats (133 passages pour `chlordécone`).
+- Ces gains face au RAG par vecteurs sont des arguments de conception, pas une comparaison mesurée sur ce corpus.
+
 ## Démarrage
 
 Prérequis : Python 3.11+ et [uv](https://docs.astral.sh/uv/) (ou pip).
@@ -43,26 +75,36 @@ L'image (`python:3.12-slim`) tourne en utilisateur non-root et embarque un healt
 
 ## Configuration LLM
 
-Le client appelle une API OpenAI-compatible : `POST {LLM_BASE_URL}/chat/completions`. Toutes les variables sont listées dans `.env.example` (sans secret).
+Par défaut, le client appelle l'API Claude : `POST {LLM_BASE_URL}/v1/messages`, passages envoyés en blocs `search_result` pour des citations natives. `LLM_PROVIDER=openai-compatible` bascule sur `POST {LLM_BASE_URL}/chat/completions` (OpenAI, modèle local type Ollama), sans citations natives. Toutes les variables sont listées dans `.env.example` (sans secret).
 
 | Variable | Défaut | Rôle |
 |---|---|---|
+| `LLM_PROVIDER` | `anthropic` | `anthropic` ou `openai-compatible`. Toute autre valeur bloque le démarrage. Les défauts ci-dessous sont ceux d'`anthropic` (entre parenthèses : `openai-compatible`). |
 | `LLM_API_KEY` | aucune | Clé du fournisseur. Sans elle, `/v1/query` répond `503 LLM provider is not configured`. |
-| `LLM_BASE_URL` | `https://api.openai.com/v1` | URL de base de l'API OpenAI-compatible. |
-| `LLM_SMALL_MODEL` | `gpt-4.1-mini` | Modèle du palier `small`. |
-| `LLM_LARGE_MODEL` | `gpt-4.1` | Modèle du palier `large`. |
-| `LLM_SMALL_INPUT_USD_PER_MTOK` | `0.40` | Prix d'entrée du petit modèle, en USD par million de tokens. |
-| `LLM_SMALL_OUTPUT_USD_PER_MTOK` | `1.60` | Prix de sortie du petit modèle, en USD par million de tokens. |
-| `LLM_LARGE_INPUT_USD_PER_MTOK` | `2.00` | Prix d'entrée du grand modèle, en USD par million de tokens. |
-| `LLM_LARGE_OUTPUT_USD_PER_MTOK` | `8.00` | Prix de sortie du grand modèle, en USD par million de tokens. |
+| `LLM_BASE_URL` | `https://api.anthropic.com` (`https://api.openai.com/v1`) | URL de base de l'API. |
+| `LLM_SMALL_MODEL` | `claude-haiku-5-5` (`gpt-4.1-mini`) | Modèle du palier `small`. |
+| `LLM_LARGE_MODEL` | `claude-sonnet-5-5` (`gpt-4.1`) | Modèle du palier `large`. |
+| `LLM_SMALL_INPUT_USD_PER_MTOK` | `0.10` (`0.40`) | Prix d'entrée du petit modèle, en USD par million de tokens. |
+| `LLM_SMALL_OUTPUT_USD_PER_MTOK` | `0.50` (`1.60`) | Prix de sortie du petit modèle, en USD par million de tokens. |
+| `LLM_LARGE_INPUT_USD_PER_MTOK` | `2.00` (`2.00`) | Prix d'entrée du grand modèle, en USD par million de tokens. |
+| `LLM_LARGE_OUTPUT_USD_PER_MTOK` | `10.00` (`8.00`) | Prix de sortie du grand modèle, en USD par million de tokens. |
 | `LLM_TIMEOUT_SECONDS` | `20.0` | Délai maximal d'un appel modèle. |
-| `PROMPT_VERSION` | `v1` | Prompt système chargé depuis `src/prompts/<version>_system.txt` (`v2` : neutre, sans la marque Atlas Labs). |
+| `PROMPT_VERSION` | `v3` | Prompt système chargé depuis `src/prompts/<version>_system.txt` (`v3` : citations natives et phrase de refus ; `v1` : démo Atlas Labs ; `v2` : neutre). |
 | `DOCUMENTS_PATH` | aucun | Fiches des avis (`documents.jsonl` : saisine, date, conclusions). Sans elle, `/v1/documents/...` répond 404. |
 | `PDF_DIR` | aucun | Dossier des PDF servis par `/v1/documents/{file}/pdf`, après contrôle des droits. |
-| `LLM_MAX_CLASSIFICATION` | `admin` | Classification la plus haute envoyée au LLM (`public`, `interne`, `admin`). Pilote client : `public`. |
+| `LLM_MAX_CLASSIFICATION` | `public` avec `anthropic`, sinon `admin` | Classification la plus haute envoyée au LLM (`public`, `interne`, `admin`). Avec `anthropic`, la passerelle refuse de toute façon tout passage non public. |
 | `CORPUS_PATH` | `data/corpus.jsonl` | Corpus JSONL chargé au démarrage (une ligne par passage, validée au chargement). |
 
 Les prix par défaut sont indicatifs et doivent être alignés sur la grille tarifaire réelle du fournisseur.
+
+## Couche IA
+
+`/v1/query` et le bouton « Poser la question » de la page de recherche rendent une réponse de 3 à 6 phrases ; chaque phrase porte ses numéros `[n]`, un numéro par couple (fichier, page), qui ouvrent le PDF à la page citée. Les citations viennent de l'API (blocs `search_result`) : le modèle ne peut citer qu'un passage reçu, et une citation hors des passages envoyés donne 502. Sans appui dans les avis, la réponse est exactement « Les avis fournis ne permettent pas de répondre. » (`refused: true`, aucune citation).
+
+- Activation : `LLM_API_KEY` (et `LLM_PROVIDER`, défaut `anthropic`). Sans clé, la page affiche « Les questions sont indisponibles pour le moment ; la recherche fonctionne. ».
+- Aucun passage interne n'atteint Claude : plafond `public` par défaut avec `anthropic`, contrôlé dans le routeur puis dans la passerelle, avant tout appel.
+- Mesure : `python -m evals.answers_eval --questions <questions.jsonl> [--fake] --out RESULTS-ia.md` (citation juste, refus hors corpus, fuites, fidélité jugée par le grand modèle, coût, latence p95). Sans clé, `--fake` mesure la chaîne avec une fausse passerelle.
+- Statut : **non mesuré sur l'API réelle** (pas encore de clé) ; `RESULTS-ia.md` vient du mode `--fake`.
 
 ## Comptes de démonstration
 
@@ -235,3 +277,7 @@ README.md, requirements.txt, requirements-dev.txt, pyproject.toml
 - **CI à valider au premier push** : le workflow GitHub Actions n'a pas encore tourné (dossier hors dépôt git). L'image Docker a été construite et testée localement (conteneur `healthy`, `503` sans clé).
 - **Clés de démo en clair** dans `data/users.json` : volontaire pour la démo ; en production, utiliser un secret manager et des clés hachées avec rotation.
 - **Sécurité PII** : regex uniquement (pas de NER/DLP) ; **retrieval** lexical BM25 (pas d'embeddings sémantiques).
+
+## Licence
+
+[MIT](LICENSE)
