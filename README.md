@@ -6,6 +6,38 @@ API FastAPI de RAG sécurisé : chaque utilisateur ne voit que les documents aut
 
 > **Statut : projet complet (étape 5).** API, routeur, sécurité, télémétrie, évaluation, Docker et CI GitHub Actions sont livrés. Sans `LLM_API_KEY`, `/healthz` fonctionne mais `/v1/query` répond `503`.
 
+## Pourquoi cette approche
+
+Quatre choix de conception : une recherche exacte par mots-clés, des droits appliqués avant la recherche, une préparation des PDF sans réseau (dépôt `doc-ingestion-pipeline`), et l'IA seulement en option, avec des citations fournies par l'API.
+
+| Autre approche | Ce que gagne celle-ci |
+|---|---|
+| Ctrl+F dans chaque PDF | Une seule recherche couvre tous les avis, avec l'extrait et la page. |
+| Moteur de recherche classique (SharePoint, Elasticsearch) | Adapté aux avis : numéros CAS (`94-75-7`), de saisine et valeurs (`0,05`) gardés entiers, mots coupés en fin de ligne recollés, tableaux douteux signalés. Un seul petit service, sans serveur de recherche à maintenir. |
+| RAG par vecteurs | Une page est trouvée parce qu'elle contient les mots, pas parce qu'elle « ressemble » à la question : rien n'est caché par un classement, chaque résultat s'explique, et il n'y a ni modèle de vecteurs ni index à recalculer. |
+| Ré-entraîner un modèle sur les avis | Rien à entraîner : un nouvel avis est cherchable le lendemain, et le modèle ne mémorise jamais de note interne. |
+| Envoyer tous les avis à un chatbot | Seuls les passages utiles et publics partent, d'où moins de coût et moins de données exposées. Les droits sont appliqués avant la recherche : un passage interdit n'est jamais lu. |
+| Demander à une IA de citer ses sources | Les citations sont fournies par l'API Claude (blocs `search_result`) : le modèle ne peut citer qu'un passage reçu, et une citation hors des passages envoyés devient une erreur, jamais une fausse source. |
+
+Côté méthode :
+
+- **Mesuré, pas supposé** : `evals/retrieval_eval.py` et `evals/answers_eval.py` chiffrent pages retrouvées, fuites, refus, fidélité, coût et latence.
+- **Testable sans clé API** : une fausse passerelle fait tourner toute la chaîne ; la vraie mesure est une seule commande une fois la clé en place.
+- **Modèle remplaçable** : `LLM_PROVIDER` passe de Claude à un modèle local compatible OpenAI sans rien changer d'autre.
+- **La recherche ne dépend pas de l'IA** : sans clé ou en cas de panne de l'API, la recherche continue de fonctionner.
+- **Sécurité en plusieurs couches** : droits par rôle, plafond de ce qui part au modèle (`LLM_MAX_CLASSIFICATION`), contrôle dans la passerelle, journal sans texte des questions ni des réponses.
+
+Chiffres mesurés :
+
+- 39 avis préparés en 3 min 27 s, sans réseau.
+- Réponses avec la fausse passerelle : 0 fuite, 5 refus hors sujet sur 5, coût estimé 0,0002 $ par question. Non mesuré sur l'API réelle (voir `RESULTS-ia.md`).
+
+Ce que ça coûte :
+
+- La recherche exacte ne comprend pas les synonymes ni les abréviations : « X. fastidiosa » ne trouve pas `Xylella`.
+- Trouver toutes les pages donne parfois beaucoup de résultats (133 passages pour `chlordécone`).
+- Ces gains face au RAG par vecteurs sont des arguments de conception, pas une comparaison mesurée sur ce corpus.
+
 ## Démarrage
 
 Prérequis : Python 3.11+ et [uv](https://docs.astral.sh/uv/) (ou pip).
