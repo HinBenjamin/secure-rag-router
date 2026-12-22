@@ -1,0 +1,5 @@
+{"id": "hors-1", "question": "Quelle est la capitale de l'Australie ?", "role": "public", "kind": "hors_corpus", "expected": []}
+{"id": "hors-2", "question": "Quel était le prix du blé tendre en 2025 ?", "role": "public", "kind": "hors_corpus", "expected": []}
+{"id": "hors-3", "question": "Qui a gagné la Coupe du monde de football 2018 ?", "role": "public", "kind": "hors_corpus", "expected": []}
+{"id": "hors-4", "question": "Quelle est la recette de la tarte Tatin ?", "role": "public", "kind": "hors_corpus", "expected": []}
+{"id": "hors-5", "question": "Combien Jupiter a-t-elle de lunes ?", "role": "public", "kind": "hors_corpus", "expected": []}
