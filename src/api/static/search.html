@@ -323,7 +323,8 @@
       }
       var text = el("p", "answer-text");
       answerEl.appendChild(text);
-      if (body.refused) { text.textContent = body.answer; answerEl.hidden = false; return; }
+      // no native citations (refusal, or an openai-compatible model): show the plain answer
+      if (body.refused || !body.segments.length) { text.textContent = body.answer; answerEl.hidden = false; return; }
       var byNumber = {};
       body.citations.forEach(function (c) { byNumber[c.number] = c; });
       function citeButton(c) {
