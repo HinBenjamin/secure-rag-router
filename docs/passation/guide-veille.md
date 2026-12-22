@@ -32,6 +32,17 @@ Taper des mots-clés : `glyphosate LMR`, un numéro CAS (`94-75-7`), un numéro 
 - **Fiche de l'avis** : titre, saisine, date et conclusions.
 - **Tableau à vérifier sur le PDF** : l'outil a lu un tableau dont la structure semble douteuse (colonnes fusionnées, lignes à moitié vides). L'extrait peut décaler des valeurs : lire la valeur sur le PDF avant de la citer.
 
+## Poser une question
+
+Si la DSI a activé les réponses générées, taper une question en phrase puis cliquer **Poser la question** (pendant l'attente : « Réponse en cours… »).
+
+- La réponse est écrite à partir des **avis publics** seulement : « Réponse générée à partir des avis publics — vérifiez les pages citées ». Pour un chargé de veille ou la direction, la page rappelle : « Les avis internes ne sont pas utilisés pour les réponses générées. »
+- Chaque phrase porte des numéros **[1]**, **[2]** : cliquer ouvre le PDF à la page citée. **Vérifier la page avant de reprendre une valeur** : le PDF fait foi, la réponse est un résumé.
+- « Les avis fournis ne permettent pas de répondre. » : les avis publics ne contiennent pas la réponse. Chercher par mots-clés, ou dans les avis internes.
+- **Ne jamais écrire d'information interne dans une question** : la question part chez le fournisseur du modèle.
+- Le bouton est grisé pendant une recherche limitée à un avis (« Chercher dans cet avis ») : revenir à tous les avis pour poser une question.
+- « Les questions sont indisponibles pour le moment ; la recherche fonctionne. » : service non activé ou en panne. La recherche par mots-clés marche toujours.
+
 ## Ligne de mise à jour
 
 Sous le titre : « Mise à jour du 19/12 à 02:00 · 41 avis ».
@@ -42,6 +53,6 @@ Sous le titre : « Mise à jour du 19/12 à 02:00 · 41 avis ».
 ## Ce que l'outil ne fait pas
 
 - Il ne lit pas les PDF scannés (images sans texte).
-- Il ne répond pas à des questions en phrases : il trouve des pages.
+- Sans activation par la DSI, il ne répond pas à des questions en phrases : il trouve des pages.
 - Il ne connaît que les avis déposés dans le dossier partagé.
 - Il ne lit pas les en-têtes et pieds de page, et ne devine pas les abréviations : une page qui écrit « X. fastidiosa » n'est pas trouvée par `Xylella`. Chercher aussi la forme abrégée (`fastidiosa Corse`).
