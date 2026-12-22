@@ -235,3 +235,7 @@ README.md, requirements.txt, requirements-dev.txt, pyproject.toml
 - **CI à valider au premier push** : le workflow GitHub Actions n'a pas encore tourné (dossier hors dépôt git). L'image Docker a été construite et testée localement (conteneur `healthy`, `503` sans clé).
 - **Clés de démo en clair** dans `data/users.json` : volontaire pour la démo ; en production, utiliser un secret manager et des clés hachées avec rotation.
 - **Sécurité PII** : regex uniquement (pas de NER/DLP) ; **retrieval** lexical BM25 (pas d'embeddings sémantiques).
+
+## Licence
+
+[MIT](LICENSE)
