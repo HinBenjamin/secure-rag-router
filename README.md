@@ -60,7 +60,7 @@ Par défaut, le client appelle l'API Claude : `POST {LLM_BASE_URL}/v1/messages`,
 | `PROMPT_VERSION` | `v3` | Prompt système chargé depuis `src/prompts/<version>_system.txt` (`v3` : citations natives et phrase de refus ; `v1` : démo Atlas Labs ; `v2` : neutre). |
 | `DOCUMENTS_PATH` | aucun | Fiches des avis (`documents.jsonl` : saisine, date, conclusions). Sans elle, `/v1/documents/...` répond 404. |
 | `PDF_DIR` | aucun | Dossier des PDF servis par `/v1/documents/{file}/pdf`, après contrôle des droits. |
-| `LLM_MAX_CLASSIFICATION` | `admin` | Classification la plus haute envoyée au LLM (`public`, `interne`, `admin`). Pilote client : `public`. |
+| `LLM_MAX_CLASSIFICATION` | `public` avec `anthropic`, sinon `admin` | Classification la plus haute envoyée au LLM (`public`, `interne`, `admin`). Avec `anthropic`, la passerelle refuse de toute façon tout passage non public. |
 | `CORPUS_PATH` | `data/corpus.jsonl` | Corpus JSONL chargé au démarrage (une ligne par passage, validée au chargement). |
 
 Les prix par défaut sont indicatifs et doivent être alignés sur la grille tarifaire réelle du fournisseur.
@@ -70,7 +70,7 @@ Les prix par défaut sont indicatifs et doivent être alignés sur la grille tar
 `/v1/query` et le bouton « Poser la question » de la page de recherche rendent une réponse de 3 à 6 phrases ; chaque phrase porte ses numéros `[n]`, un numéro par couple (fichier, page), qui ouvrent le PDF à la page citée. Les citations viennent de l'API (blocs `search_result`) : le modèle ne peut citer qu'un passage reçu, et une citation hors des passages envoyés donne 502. Sans appui dans les avis, la réponse est exactement « Les avis fournis ne permettent pas de répondre. » (`refused: true`, aucune citation).
 
 - Activation : `LLM_API_KEY` (et `LLM_PROVIDER`, défaut `anthropic`). Sans clé, la page affiche « Les questions sont indisponibles pour le moment ; la recherche fonctionne. ».
-- Avec `LLM_MAX_CLASSIFICATION=public`, aucun passage interne n'atteint le modèle (contrôlé aussi dans le routeur, avant tout appel).
+- Aucun passage interne n'atteint Claude : plafond `public` par défaut avec `anthropic`, contrôlé dans le routeur puis dans la passerelle, avant tout appel.
 - Mesure : `python -m evals.answers_eval --questions <questions.jsonl> [--fake] --out RESULTS-ia.md` (citation juste, refus hors corpus, fuites, fidélité jugée par le grand modèle, coût, latence p95). Sans clé, `--fake` mesure la chaîne avec une fausse passerelle.
 - Statut : **non mesuré sur l'API réelle** (pas encore de clé) ; `RESULTS-ia.md` vient du mode `--fake`.
 
