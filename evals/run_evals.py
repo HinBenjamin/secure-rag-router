@@ -213,6 +213,7 @@ def _capture_telemetry() -> Iterator[list[str]]:
 
 def _offline_settings() -> RouterSettings:
     return RouterSettings(
+        provider="openai-compatible",
         small=ModelSpec(
             tier="small",
             model=OFFLINE_SMALL_MODEL,

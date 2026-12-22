@@ -143,3 +143,16 @@ def test_build_gateway_picks_provider(monkeypatch) -> None:
     assert isinstance(build_gateway(RouterSettings.from_env()), AnthropicGateway)
     monkeypatch.setenv("LLM_PROVIDER", "openai-compatible")
     assert isinstance(build_gateway(RouterSettings.from_env()), OpenAICompatibleGateway)
+
+
+def test_non_public_passage_never_leaves() -> None:
+    sent: list = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request)
+        return httpx2.Response(200, json=FIXTURE)
+
+    internal = PromptPassage("b-p4-c1", "Note", "Confidentiel.", Role.INTERNE, source="b.pdf#page=4")
+    with pytest.raises(ValueError, match="non-public"):
+        _complete(_gateway(handler), passages=[PASSAGES[0], internal])
+    assert sent == []

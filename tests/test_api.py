@@ -1,3 +1,4 @@
+from dataclasses import replace
 import json
 import logging
 from collections.abc import Iterator
@@ -49,6 +50,7 @@ INTERNE_HEADERS = {"X-API-Key": "demo-interne-key"}
 ADMIN_HEADERS = {"X-API-Key": "demo-admin-key"}
 
 TEST_SETTINGS = RouterSettings(
+    provider="openai-compatible",
     small=ModelSpec(
         tier="small",
         model="small-test",
@@ -1157,6 +1159,16 @@ def test_query_cap_public_sends_only_public_passages(monkeypatch: pytest.MonkeyP
     monkeypatch.setenv("LLM_MAX_CLASSIFICATION", "public")
     gateway = CitingGateway([[0]])
     scoped_client = TestClient(create_app(gateway=gateway, settings=TEST_SETTINGS))
+    response = _query(scoped_client, "Horaires du siège et grille salariale", ADMIN_HEADERS, top_k=8)
+    assert response.status_code == 200
+    assert gateway.passages and all(p.classification == Role.PUBLIC for p in gateway.passages)
+
+
+def test_anthropic_provider_defaults_cap_to_public(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("LLM_MAX_CLASSIFICATION", raising=False)
+    gateway = CitingGateway([[0]])
+    settings = replace(TEST_SETTINGS, provider="anthropic")
+    scoped_client = TestClient(create_app(gateway=gateway, settings=settings))
     response = _query(scoped_client, "Horaires du siège et grille salariale", ADMIN_HEADERS, top_k=8)
     assert response.status_code == 200
     assert gateway.passages and all(p.classification == Role.PUBLIC for p in gateway.passages)

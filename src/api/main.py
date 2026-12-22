@@ -74,9 +74,10 @@ NO_STORE = "private, no-store"
 T = TypeVar("T")
 
 
-def resolve_llm_max_classification() -> Role:
-    """Highest document classification that may be sent to the LLM."""
-    value = (os.getenv("LLM_MAX_CLASSIFICATION") or "").strip() or Role.ADMIN.value
+def resolve_llm_max_classification(provider: str = "openai-compatible") -> Role:
+    """Highest document classification that may be sent to the LLM (public by default for the external Claude API)."""
+    default = Role.PUBLIC if provider == "anthropic" else Role.ADMIN
+    value = (os.getenv("LLM_MAX_CLASSIFICATION") or "").strip() or default.value
     try:
         return Role(value)
     except ValueError:
@@ -121,7 +122,7 @@ def create_app(
         gateway if gateway is not None else build_gateway(resolved_settings)
     )
     prompt_version = resolve_prompt_version()
-    llm_max_classification = resolve_llm_max_classification()
+    llm_max_classification = resolve_llm_max_classification(resolved_settings.provider)
     router = Router(
         gateway=resolved_gateway,
         small=resolved_settings.small,

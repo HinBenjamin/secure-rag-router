@@ -386,6 +386,9 @@ class AnthropicGateway:
         question: str = "",
         passages: Sequence[PromptPassage] = (),
     ) -> Completion:
+        # Only public avis may leave the institute (D4), whatever LLM_MAX_CLASSIFICATION says.
+        if any(passage.classification != Role.PUBLIC for passage in passages):
+            raise ValueError("non-public passage refused by AnthropicGateway")
         content: list[dict] = [
             {
                 "type": "search_result",
