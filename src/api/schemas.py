@@ -73,6 +73,23 @@ class UsageInfo(BaseModel):
     latency_ms: float = Field(ge=0.0)
 
 
+class CitationOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    number: int = Field(ge=1)
+    file: str = Field(min_length=1, max_length=200)
+    page: int = Field(ge=0)
+    title: str = Field(min_length=1, max_length=200)
+    cited_text: str = Field(max_length=5_000)
+
+
+class SegmentOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(max_length=10_000)
+    citations: list[int] = Field(default_factory=list, max_length=8)
+
+
 class QueryResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -83,6 +100,9 @@ class QueryResponse(BaseModel):
     routing: RoutingInfo
     security: SecurityInfo
     usage: UsageInfo
+    segments: list[SegmentOut] = Field(default_factory=list, max_length=100)
+    citations: list[CitationOut] = Field(default_factory=list, max_length=8)
+    refused: bool = False
 
 
 class SearchRequest(BaseModel):

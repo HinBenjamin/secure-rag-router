@@ -16,8 +16,10 @@ from src.api.schemas import (
     HealthResponse,
     MeResponse,
     QueryRequest,
+    CitationOut,
     QueryResponse,
     RoutingInfo,
+    SegmentOut,
     SearchHit,
     SearchRequest,
     SearchResponse,
@@ -31,6 +33,7 @@ from src.api.schemas import (
     ValueSearchResponse,
 )
 from src.core.router import (
+    REFUSAL_TEXT,
     ModelAPIError,
     ModelGateway,
     ModelNotConfiguredError,
@@ -78,13 +81,37 @@ NO_STORE = "private, no-store"
 T = TypeVar("T")
 
 
-def resolve_llm_max_classification() -> Role:
-    """Highest document classification that may be sent to the LLM."""
-    value = (os.getenv("LLM_MAX_CLASSIFICATION") or "").strip() or Role.ADMIN.value
+def resolve_llm_max_classification(provider: str = "openai-compatible") -> Role:
+    """Highest document classification that may be sent to the LLM (public by default for the external Claude API)."""
+    default = Role.PUBLIC if provider == "anthropic" else Role.ADMIN
+    value = (os.getenv("LLM_MAX_CLASSIFICATION") or "").strip() or default.value
     try:
         return Role(value)
     except ValueError:
         raise ValueError(f"invalid LLM_MAX_CLASSIFICATION: {value!r}") from None
+
+
+def _number_citations(segments, hits) -> tuple[list[SegmentOut], list[CitationOut]]:
+    """One number per (file, page), in order of first citation."""
+    citations: dict[tuple[str, int], CitationOut] = {}
+    out: list[SegmentOut] = []
+    for segment in segments:
+        numbers: list[int] = []
+        for citation in segment.citations:
+            hit = hits[citation.passage_index]
+            key = split_source(hit.source)
+            if key not in citations:
+                citations[key] = CitationOut(
+                    number=len(citations) + 1,
+                    file=key[0],
+                    page=key[1],
+                    title=hit.title,
+                    cited_text=citation.cited_text[:5_000],
+                )
+            if citations[key].number not in numbers:
+                numbers.append(citations[key].number)
+        out.append(SegmentOut(text=segment.text, citations=sorted(numbers)))
+    return out, list(citations.values())
 
 
 def _elapsed_ms(started: float) -> float:
@@ -102,14 +129,15 @@ def create_app(
         gateway if gateway is not None else build_gateway(resolved_settings)
     )
     prompt_version = resolve_prompt_version()
+    llm_max_classification = resolve_llm_max_classification(resolved_settings.provider)
     router = Router(
         gateway=resolved_gateway,
         small=resolved_settings.small,
         large=resolved_settings.large,
         system_prompt=load_system_prompt(prompt_version),
         prompt_version=prompt_version,
+        max_classification=llm_max_classification,
     )
-    llm_max_classification = resolve_llm_max_classification()
     retriever = Retriever.from_jsonl(resolve_corpus_path())
     documents_path = resolve_documents_path()
     documents = (
@@ -387,6 +415,7 @@ def create_app(
                     title=redacted_title.text,
                     content=redacted_content.text,
                     classification=hit.classification,
+                    source=hit.source,
                 )
             )
             sources.append(
@@ -479,14 +508,18 @@ def create_app(
             pii_redaction_count=redaction_count,
         )
         response.headers["X-Request-ID"] = request_id
+        segments, citations = ([], []) if generation.refused else _number_citations(generation.segments, hits)
         return QueryResponse(
             request_id=request_id,
             role=identity.role,
-            answer=generation.answer,
+            answer=REFUSAL_TEXT if generation.refused else generation.answer,
             sources=sources,
             routing=routing,
             security=security,
             usage=usage,
+            segments=segments,
+            citations=citations,
+            refused=generation.refused,
         )
 
     return app

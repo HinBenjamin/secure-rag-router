@@ -1,3 +1,4 @@
+from dataclasses import replace
 import json
 import logging
 from collections.abc import Iterator
@@ -22,6 +23,9 @@ from evals.run_evals import main as run_evals_main
 from src.api.main import app, create_app
 from src.core.router import (
     PROMPT_VERSION,
+    REFUSAL_TEXT,
+    AnswerSegment,
+    Citation,
     Completion,
     ModelAPIError,
     ModelSpec,
@@ -31,7 +35,7 @@ from src.core.router import (
     load_system_prompt,
 )
 from src.core.security import PIIType, Role, can_access, redact_pii
-from src.domain.retriever import Retriever
+from src.domain.retriever import Retriever, split_source
 
 client = TestClient(app)
 retriever = Retriever.from_jsonl()
@@ -46,6 +50,7 @@ INTERNE_HEADERS = {"X-API-Key": "demo-interne-key"}
 ADMIN_HEADERS = {"X-API-Key": "demo-admin-key"}
 
 TEST_SETTINGS = RouterSettings(
+    provider="openai-compatible",
     small=ModelSpec(
         tier="small",
         model="small-test",
@@ -69,7 +74,7 @@ class FakeGateway:
         self._errors = errors or {}
 
     def complete(
-        self, *, model: str, system_prompt: str, user_prompt: str
+        self, *, model: str, system_prompt: str, user_prompt: str, **_: object
     ) -> Completion:
         self.calls.append((model, system_prompt, user_prompt))
         error = self._errors.get(model)
@@ -193,10 +198,25 @@ def test_corpus_path_env_selects_corpus(
     assert body["sources"][0]["source"] == "avis-test.pdf#page=3"
 
 
+SEARCH_HTML_PATH = Path(__file__).resolve().parents[1] / "src" / "api" / "static" / "search.html"
+
+
+def test_search_page_has_ask_mode() -> None:
+    html = SEARCH_HTML_PATH.read_text(encoding="utf-8")
+    for marker in ('id="ask"', "Poser la question", 'fetch("/v1/query"', "Réponse en cours…",
+                   "Réponse générée à partir des avis publics — vérifiez les pages citées",
+                   "Les avis internes ne sont pas utilisés pour les réponses générées.",
+                   "Les questions sont indisponibles pour le moment ; la recherche fonctionne.",
+                   "Question trop courte (3 caractères minimum).",
+                   "Revenir à tous les avis pour poser une question"):
+        assert marker in html
+    assert "innerHTML" not in html
+
+
 def test_search_page_is_served() -> None:
     response = client.get("/recherche", follow_redirects=False)
     assert response.status_code == 303 and response.headers["location"] == "/connexion"
-    html = (Path(__file__).resolve().parents[1] / "src" / "api" / "static" / "search.html").read_text(encoding="utf-8")
+    html = SEARCH_HTML_PATH.read_text(encoding="utf-8")
     for marker in ('id="q"', "/v1/search", "/v1/documents/", "/v1/me", "/deconnexion", "Aucun résultat"):
         assert marker in html
     assert 'name="role"' not in html and "demo-" not in html  # no demo keys in the production page
@@ -245,7 +265,7 @@ def test_response_contract_for_each_role(api_key: str, role: str) -> None:
     assert body["routing"] == {
         "tier": "small",
         "model": "small-test",
-        "prompt_version": "v1",
+        "prompt_version": PROMPT_VERSION,
         "fallback_used": False,
         "reason": "simple_query",
     }
@@ -304,7 +324,7 @@ def test_sensitive_question_routes_to_large() -> None:
     assert response.json()["routing"] == {
         "tier": "large",
         "model": "large-test",
-        "prompt_version": "v1",
+        "prompt_version": PROMPT_VERSION,
         "fallback_used": False,
         "reason": "sensitive_query",
     }
@@ -323,7 +343,7 @@ def test_small_model_error_falls_back_to_large() -> None:
     assert body["routing"] == {
         "tier": "large",
         "model": "large-test",
-        "prompt_version": "v1",
+        "prompt_version": PROMPT_VERSION,
         "fallback_used": True,
         "reason": "small_model_error",
     }
@@ -349,7 +369,7 @@ def test_large_model_error_falls_back_to_small() -> None:
     assert body["routing"] == {
         "tier": "small",
         "model": "small-test",
-        "prompt_version": "v1",
+        "prompt_version": PROMPT_VERSION,
         "fallback_used": True,
         "reason": "large_model_error",
     }
@@ -446,7 +466,7 @@ def test_telemetry_logs_completion_without_raw_content() -> None:
     assert event["role"] == "public"
     assert event["tier"] == "small"
     assert event["model"] == "small-test"
-    assert event["prompt_version"] == "v1"
+    assert event["prompt_version"] == PROMPT_VERSION
     assert event["fallback_used"] is False
     assert event["reason"] == "simple_query"
     assert event["prompt_tokens"] == 100
@@ -597,8 +617,7 @@ def test_pii_in_retrieved_context_is_redacted_before_llm_call() -> None:
 
 
 def test_system_prompt_v1_contains_guardrails() -> None:
-    prompt = load_system_prompt(PROMPT_VERSION)
-    assert PROMPT_VERSION == "v1"
+    prompt = load_system_prompt("v1")
     assert "ignore" in prompt.lower()
     assert "[REDACTED_" in prompt
     assert "doc_id" not in prompt.lower()
@@ -1086,3 +1105,71 @@ def test_no_outbound_connection_without_llm_key(monkeypatch: pytest.MonkeyPatch)
     query = offline.post("/v1/query", json={"question": "glyphosate ?"}, headers=INTERNE_HEADERS)
     assert query.status_code == 503
     assert offline.post("/v1/search", json={"query": "glyphosate"}, headers=INTERNE_HEADERS).status_code == 200
+
+
+class CitingGateway:
+    """Fake Claude gateway: segment i cites the passage indexes in plan[i]."""
+
+    def __init__(self, plan: list[list[int]], text: str = "Phrase citée.") -> None:
+        self.plan = plan
+        self.text = text
+        self.passages: list = []
+
+    def complete(self, *, model: str, passages=(), **_: object) -> Completion:
+        self.passages = list(passages)
+        segments = tuple(
+            AnswerSegment(
+                f"{self.text} ",
+                tuple(Citation(i, passages[i].content[:40]) for i in indexes),
+            )
+            for indexes in self.plan
+        )
+        return Completion("".join(s.text for s in segments), 100, 20, segments)
+
+
+def _expected_numbers(sources: list[dict], plan: list[list[int]]) -> tuple[list, list]:
+    numbers: dict = {}
+    for indexes in plan:
+        for i in indexes:
+            numbers.setdefault(split_source(sources[i]["source"]), len(numbers) + 1)
+    per_segment = [sorted({numbers[split_source(sources[i]["source"])] for i in ix}) for ix in plan]
+    return [(n, f, p) for (f, p), n in numbers.items()], per_segment
+
+
+def test_query_numbers_citations_by_file_and_page() -> None:
+    plan = [[0, 0], [1, 0]]
+    scoped_client = TestClient(create_app(gateway=CitingGateway(plan), settings=TEST_SETTINGS))
+    body = _query(scoped_client, "Horaires et accès au siège ?", ADMIN_HEADERS, top_k=4).json()
+    assert len(body["sources"]) >= 2
+    expected, per_segment = _expected_numbers(body["sources"], plan)
+    assert [(c["number"], c["file"], c["page"]) for c in body["citations"]] == expected
+    assert [s["citations"] for s in body["segments"]] == per_segment
+    assert body["citations"][0]["cited_text"] and body["citations"][0]["title"]
+    assert body["refused"] is False
+
+
+def test_query_refusal_returns_refusal_text_without_citations() -> None:
+    gateway = CitingGateway([[]], text=REFUSAL_TEXT)
+    scoped_client = TestClient(create_app(gateway=gateway, settings=TEST_SETTINGS))
+    body = _query(scoped_client, "Capitale de l'Australie ?", PUBLIC_HEADERS).json()
+    assert body["answer"] == REFUSAL_TEXT
+    assert body["citations"] == [] and body["segments"] == [] and body["refused"] is True
+
+
+def test_query_cap_public_sends_only_public_passages(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LLM_MAX_CLASSIFICATION", "public")
+    gateway = CitingGateway([[0]])
+    scoped_client = TestClient(create_app(gateway=gateway, settings=TEST_SETTINGS))
+    response = _query(scoped_client, "Horaires du siège et grille salariale", ADMIN_HEADERS, top_k=8)
+    assert response.status_code == 200
+    assert gateway.passages and all(p.classification == Role.PUBLIC for p in gateway.passages)
+
+
+def test_anthropic_provider_defaults_cap_to_public(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("LLM_MAX_CLASSIFICATION", raising=False)
+    gateway = CitingGateway([[0]])
+    settings = replace(TEST_SETTINGS, provider="anthropic")
+    scoped_client = TestClient(create_app(gateway=gateway, settings=settings))
+    response = _query(scoped_client, "Horaires du siège et grille salariale", ADMIN_HEADERS, top_k=8)
+    assert response.status_code == 200
+    assert gateway.passages and all(p.classification == Role.PUBLIC for p in gateway.passages)
