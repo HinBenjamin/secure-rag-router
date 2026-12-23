@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <title>Recherche dans les avis</title>
+  <title data-texte="outil">Recherche documentaire</title>
   <style>
     :root {
       --bg: #f4f5f1;
@@ -38,8 +38,8 @@
     .scope { margin: 10px 0 0; padding: 8px 12px; border-radius: 8px; background: var(--accent-wash); color: var(--accent); font-weight: 600; }
     #status { margin: 24px 0 12px; font-weight: 600; }
     .error { background: var(--danger-bg); color: var(--danger); padding: 12px 16px; border-radius: 8px; }
-    .avis { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px 20px; margin-bottom: 16px; }
-    .avis h2 { font-size: 1.1rem; margin: 0; }
+    .doc { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px 20px; margin-bottom: 16px; }
+    .doc h2 { font-size: 1.1rem; margin: 0; }
     .meta { color: var(--muted); font-size: 0.9rem; margin: 2px 0 12px; display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; }
     .badge { font-size: 0.8rem; padding: 1px 8px; border-radius: 999px; background: var(--accent-wash); color: var(--accent); }
     .warn { display: block; color: #8a4b00; font-size: 0.8rem; margin-top: 4px; }
@@ -64,22 +64,22 @@
   <form class="meta" id="who" method="post" action="/deconnexion" hidden>
     <span id="who-name"></span><a id="registry-tab" href="/valeurs" hidden>Registre des valeurs</a><button class="link" type="submit">Déconnexion</button>
   </form>
-  <h1>Recherche dans les avis</h1>
+  <h1 data-texte="outil">Recherche documentaire</h1>
   <p class="meta" id="update" hidden></p>
   <p class="lead">Trouve toutes les pages qui contiennent les termes cherchés, avec l'extrait exact et un lien vers le PDF.</p>
 
   <form id="search-form" method="post">
     <label for="q">Termes à chercher</label>
     <div class="search-row">
-      <input type="search" id="q" name="q" required minlength="2" maxlength="200" autocomplete="off" placeholder="glyphosate LMR, 94-75-7, 2021-SA-0123…">
+      <input type="search" id="q" name="q" required minlength="2" maxlength="200" autocomplete="off" placeholder="contrat fournisseur, 2024-015, article 12…" data-texte-placeholder="exemple">
       <button class="primary" type="submit">Rechercher</button>
       <button type="button" id="ask">Poser la question</button>
     </div>
     <p class="hint">Tous les termes doivent figurer sur la même page. Majuscules et accents sont ignorés.</p>
-    <p class="scope" id="scope" hidden><span id="scope-label"></span> · <button type="button" class="link" id="scope-clear">Chercher dans tous les avis</button></p>
+    <p class="scope" id="scope" hidden><span id="scope-label"></span> · <button type="button" class="link" id="scope-clear" data-texte="chercher_partout">Chercher dans tous les documents</button></p>
   </form>
 
-  <section class="avis answer" id="answer" aria-live="polite" hidden></section>
+  <section class="doc answer" id="answer" aria-live="polite" hidden></section>
   <p id="status" role="status" aria-live="polite"></p>
   <div id="results"></div>
   <button id="more" type="button" hidden>Afficher les résultats suivants</button>
@@ -87,10 +87,10 @@
   <dialog id="fiche" aria-labelledby="fiche-title">
     <h2 id="fiche-title"></h2>
     <p class="meta" id="fiche-meta"></p>
-    <h3>Conclusions et recommandations</h3>
+    <h3 data-texte="resume">Résumé</h3>
     <div class="conclusions" id="fiche-conclusions"></div>
     <div class="dialog-actions">
-      <button type="button" id="fiche-scope">Chercher dans cet avis</button>
+      <button type="button" id="fiche-scope" data-texte="chercher_dans">Chercher dans ce document</button>
       <button type="button" id="fiche-pdf">Ouvrir le PDF</button>
       <button type="button" class="primary" id="fiche-close">Fermer</button>
     </div>
@@ -100,8 +100,19 @@
 <script>
   (function () {
     "use strict";
-    var LABELS = { public: "Public", interne: "Interne", admin: "Direction" };
-    var ROLES = { public: "Conseiller terrain", interne: "Chargé de veille", admin: "Direction" };
+    // Textes du profil (/v1/profil). DEFAUT = profil générique, gardé si l'appel échoue.
+    var DEFAUT = {"outil": "Recherche documentaire", "exemple": "contrat fournisseur, 2024-015, article 12…", "aide_aucun": "Vérifiez l'orthographe, ou essayez un autre terme.", "fiche": "Fiche du document", "fiche_indisponible": "La fiche de ce document n'est pas disponible pour votre profil.", "chercher_dans": "Chercher dans ce document", "chercher_partout": "Chercher dans tous les documents", "aucun_dans": "dans ce document.", "aucun_partout": "dans les documents auxquels vous avez accès.", "reference": "Référence", "reference_absente": "non renseignée", "resume": "Résumé", "resume_absent": "Résumé non trouvé dans ce document.", "question_portee": "Revenir à tous les documents pour poser une question", "reponse_source": "Réponse générée à partir des documents publics — vérifiez les pages citées", "reponse_internes": "Les documents internes ne sont pas utilisés pour les réponses générées.", "dans_n": {"un": "dans {n} document", "plusieurs": "dans {n} documents"}, "total_n": {"un": "{n} document", "plusieurs": "{n} documents"}, "non_integres_n": {"un": "{n} document non intégré", "plusieurs": "{n} documents non intégrés"}, "niveaux": {"public": "Public", "interne": "Interne", "admin": "Restreint"}, "profils": {"public": "Accès public", "interne": "Accès interne", "admin": "Accès complet"}};
+    var PROFIL = DEFAUT;
+    function texte(cle) { return typeof PROFIL[cle] === "string" ? PROFIL[cle] : DEFAUT[cle]; }
+    function table(cle) { return PROFIL[cle] || DEFAUT[cle]; }
+    function compte(cle, n) { return table(cle)[n > 1 ? "plusieurs" : "un"].replace("{n}", n); }
+    var profilPret = fetch("/v1/profil").then(function (r) { return r.ok ? r.json() : DEFAUT; })
+      .catch(function () { return DEFAUT; })
+      .then(function (p) {
+        PROFIL = p;
+        document.querySelectorAll("[data-texte]").forEach(function (e) { e.textContent = texte(e.dataset.texte); });
+        document.querySelectorAll("[data-texte-placeholder]").forEach(function (e) { e.placeholder = texte(e.dataset.textePlaceholder); });
+      });
     var PAGE_SIZE = 50;
     var form = document.getElementById("search-form");
     var input = document.getElementById("q");
@@ -110,7 +121,7 @@
     var more = document.getElementById("more");
     var dialog = document.getElementById("fiche");
     var current = { query: "", offset: 0, total: 0, shown: 0, groups: {} };
-    var scope = null;  // { file, title }: search limited to this avis
+    var scope = null;  // { file, title }: search limited to this document
     var askButton = document.getElementById("ask");
     var answerEl = document.getElementById("answer");
     var myRole = null;
@@ -122,7 +133,7 @@
       document.getElementById("scope").hidden = !scope;
       // a generated answer ignores the scope: block it rather than mislead
       askButton.disabled = !!scope;
-      askButton.title = scope ? "Revenir à tous les avis pour poser une question" : "";
+      askButton.title = scope ? texte("question_portee") : "";
       if (input.value.trim()) form.requestSubmit(); else input.focus();
     }
 
@@ -142,7 +153,7 @@
       return false;
     }
 
-    function avisTitle(title) {
+    function docTitle(title) {
       return title.split(" — ")[0];
     }
 
@@ -188,38 +199,38 @@
     async function openFiche(file) {
       var response = await fetch("/v1/documents/" + encodeURIComponent(file), { headers: headers() });
       if (toLogin(response)) return;
-      if (!response.ok) { showError("La fiche de cet avis n'est pas disponible pour votre profil."); return; }
+      if (!response.ok) { showError(texte("fiche_indisponible")); return; }
       var doc = await response.json();
       document.getElementById("fiche-title").textContent = doc.title;
       var meta = document.getElementById("fiche-meta");
       meta.replaceChildren(
-        el("span", null, "Saisine " + (doc.reference || "non renseignée")),
+        el("span", null, texte("reference") + " " + (doc.reference || texte("reference_absente"))),
         el("span", null, "Publié le " + doc.published_at),
-        el("span", "badge", LABELS[doc.classification] || doc.classification)
+        el("span", "badge", table("niveaux")[doc.classification] || doc.classification)
       );
       document.getElementById("fiche-conclusions").textContent =
-        doc.summary || "Section « Conclusions et recommandations » non trouvée dans ce document.";
+        doc.summary || texte("resume_absent");
       document.getElementById("fiche-pdf").onclick = function () { openPdf(doc.file, 0); };
-      document.getElementById("fiche-scope").onclick = function () { dialog.close(); setScope({ file: doc.file, title: avisTitle(doc.title) }); };
+      document.getElementById("fiche-scope").onclick = function () { dialog.close(); setScope({ file: doc.file, title: docTitle(doc.title) }); };
       dialog.showModal();
     }
 
     function groupFor(hit) {
       if (current.groups[hit.file]) return current.groups[hit.file];
-      var card = el("section", "avis");
-      card.append(el("h2", null, avisTitle(hit.title)));
+      var card = el("section", "doc");
+      card.append(el("h2", null, docTitle(hit.title)));
       var meta = el("p", "meta");
-      if (hit.reference) meta.append(el("span", null, "Saisine " + hit.reference));
+      if (hit.reference) meta.append(el("span", null, texte("reference") + " " + hit.reference));
       if (hit.published_at) meta.append(el("span", null, "Publié le " + hit.published_at));
-      meta.append(el("span", "badge", LABELS[hit.classification] || hit.classification));
-      var fiche = el("button", "link", "Fiche de l'avis");
+      meta.append(el("span", "badge", table("niveaux")[hit.classification] || hit.classification));
+      var fiche = el("button", "link", texte("fiche"));
       fiche.type = "button";
       fiche.onclick = function () { openFiche(hit.file); };
       meta.append(fiche);
       if (!scope) {
-        var within = el("button", "link", "Chercher dans cet avis");
+        var within = el("button", "link", texte("chercher_dans"));
         within.type = "button";
-        within.onclick = function () { setScope({ file: hit.file, title: avisTitle(hit.title) }); };
+        within.onclick = function () { setScope({ file: hit.file, title: docTitle(hit.title) }); };
         meta.append(within);
       }
       card.append(meta);
@@ -242,9 +253,9 @@
         groupFor(hit).append(row);
       });
       current.shown += body.hits.length;
-      var avis = Object.keys(current.groups).length;
+      var docs = Object.keys(current.groups).length;
       statusEl.textContent = current.total + (current.total > 1 ? " passages trouvés" : " passage trouvé")
-        + " dans " + avis + (avis > 1 ? " avis" : " avis")
+        + " " + compte("dans_n", docs)
         + (current.shown < current.total ? " (" + current.shown + " affichés)" : "") + ".";
       more.hidden = current.shown >= current.total;
     }
@@ -263,8 +274,8 @@
         current.total = body.total;
         if (body.total === 0) {
           results.replaceChildren(el("p", null,
-            "Aucun résultat pour « " + current.query + " » " + (scope ? "dans cet avis. " : "dans les avis auxquels vous avez accès. ")
-            + "Vérifiez l'orthographe, ou essayez un autre nom (nom commercial, numéro CAS)."));
+            "Aucun résultat pour « " + current.query + " » " + (scope ? texte("aucun_dans") : texte("aucun_partout"))
+            + " " + texte("aide_aucun")));
           statusEl.textContent = "";
           more.hidden = true;
           return;
@@ -286,12 +297,12 @@
         var d = st.updated_at ? new Date(st.updated_at) : null;
         var paris = function (options) { return d.toLocaleString("fr-FR", Object.assign({ timeZone: "Europe/Paris" }, options)); };
         var text = d ? "Mise à jour du " + paris({ day: "2-digit", month: "2-digit" }) + " à " + paris({ hour: "2-digit", minute: "2-digit" })
-          + " · " + st.documents + " avis" : "Dernière mise à jour en échec (voir avec la DSI)";
+          + " · " + compte("total_n", st.documents) : "Dernière mise à jour en échec (voir avec la DSI)";
         if (st.rejected_count > 0) {
           var names = st.rejected_files.join(", ");
           var hidden = st.rejected_count - st.rejected_files.length;  // names of levels this role cannot read
           var dsi = !hidden ? "" : names ? " ; " + hidden + (hidden > 1 ? " autres" : " autre") + " : voir avec la DSI" : " (voir avec la DSI)";
-          text += " · " + st.rejected_count + (st.rejected_count > 1 ? " avis non intégrés" : " avis non intégré")
+          text += " · " + compte("non_integres_n", st.rejected_count)
             + (names ? " : " + names : "") + dsi;
         }
         if (st.rejected_lists && st.rejected_lists.length) {
@@ -311,7 +322,7 @@
         if (toLogin(response) || !response.ok) return;
         var me = await response.json();
         myRole = me.role;
-        document.getElementById("who-name").textContent = "Connecté : " + me.display_name + " (" + (ROLES[me.role] || me.role) + ") · ";
+        document.getElementById("who-name").textContent = "Connecté : " + me.display_name + " (" + (table("profils")[me.role] || me.role) + ") · ";
         document.getElementById("who").hidden = false;
       } catch (e) { /* the search itself reports the outage */ }
     }
@@ -322,9 +333,9 @@
     }
 
     function renderAnswer(body) {
-      answerEl.replaceChildren(el("p", "meta", "Réponse générée à partir des avis publics — vérifiez les pages citées"));
+      answerEl.replaceChildren(el("p", "meta", texte("reponse_source")));
       if (myRole && myRole !== "public") {
-        answerEl.appendChild(el("p", "hint", "Les avis internes ne sont pas utilisés pour les réponses générées."));
+        answerEl.appendChild(el("p", "hint", texte("reponse_internes")));
       }
       var text = el("p", "answer-text");
       answerEl.appendChild(text);
@@ -335,7 +346,7 @@
       function citeButton(c) {
         var b = el("button", "link cite", "[" + c.number + "]");
         b.type = "button";
-        b.title = avisTitle(c.title) + ", p. " + c.page;
+        b.title = docTitle(c.title) + ", p. " + c.page;
         b.onclick = function () { openPdf(c.file, c.page); };
         return b;
       }
@@ -347,7 +358,7 @@
       body.citations.forEach(function (c) {
         var item = el("li");
         item.appendChild(citeButton(c));
-        item.appendChild(document.createTextNode(" " + avisTitle(c.title) + ", p. " + c.page));
+        item.appendChild(document.createTextNode(" " + docTitle(c.title) + ", p. " + c.page));
         list.appendChild(item);
       });
       answerEl.appendChild(list);
@@ -374,8 +385,7 @@
     }
 
     askButton.addEventListener("click", ask);
-    loadMe();
-    loadStatus();
+    profilPret.then(function () { loadMe(); loadStatus(); });
 
     form.addEventListener("submit", function (event) {
       event.preventDefault();

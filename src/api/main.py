@@ -249,6 +249,12 @@ def create_app(
         response.headers["Cache-Control"] = NO_STORE
         return MeResponse(user_id=identity.user_id, display_name=identity.display_name, role=identity.role)
 
+    @app.get("/v1/profil", tags=["ops"])
+    def profil_texts(response: Response) -> dict:
+        """Page texts of the profile; no login (the login page needs them); never the AI settings."""
+        response.headers["Cache-Control"] = NO_STORE
+        return profil.interface
+
     @app.get("/healthz", response_model=HealthResponse, tags=["ops"])
     def healthz() -> HealthResponse:
         return HealthResponse(status="ok", version=app.version)
