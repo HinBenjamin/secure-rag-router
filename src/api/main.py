@@ -32,8 +32,8 @@ from src.api.schemas import (
     ValueSearchRequest,
     ValueSearchResponse,
 )
+from src.core.profil import SiteProfil, resolve_profil
 from src.core.router import (
-    REFUSAL_TEXT,
     ModelAPIError,
     ModelGateway,
     ModelNotConfiguredError,
@@ -123,20 +123,27 @@ def create_app(
     settings: RouterSettings | None = None,
     users_path: Path | None = None,
     now: Callable[[], float] = time.monotonic,
+    profil: SiteProfil | None = None,
 ) -> FastAPI:
+    profil = profil if profil is not None else resolve_profil()
     resolved_settings = settings if settings is not None else RouterSettings.from_env()
     resolved_gateway = (
         gateway if gateway is not None else build_gateway(resolved_settings)
     )
     prompt_version = resolve_prompt_version()
+    system_prompt = load_system_prompt(prompt_version, profil)
+    # a prompt stating another refusal sentence would make refusal detection fail silently
+    if "réponds exactement :" in system_prompt and profil.refus not in system_prompt:
+        raise ValueError(f"prompt {prompt_version} does not contain the profile refusal sentence")
     llm_max_classification = resolve_llm_max_classification(resolved_settings.provider)
     router = Router(
         gateway=resolved_gateway,
         small=resolved_settings.small,
         large=resolved_settings.large,
-        system_prompt=load_system_prompt(prompt_version),
+        system_prompt=system_prompt,
         prompt_version=prompt_version,
         max_classification=llm_max_classification,
+        refusal_text=profil.refus,
     )
     retriever = Retriever.from_jsonl(resolve_corpus_path())
     documents_path = resolve_documents_path()
@@ -512,7 +519,7 @@ def create_app(
         return QueryResponse(
             request_id=request_id,
             role=identity.role,
-            answer=REFUSAL_TEXT if generation.refused else generation.answer,
+            answer=profil.refus if generation.refused else generation.answer,
             sources=sources,
             routing=routing,
             security=security,

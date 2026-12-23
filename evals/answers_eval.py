@@ -16,8 +16,8 @@ from typing import Literal
 from fastapi.testclient import TestClient
 
 from src.api.main import create_app
+from src.core.profil import resolve_profil
 from src.core.router import (
-    REFUSAL_TEXT,
     AnswerSegment,
     Citation,
     Completion,
@@ -181,7 +181,8 @@ class FakeCitingGateway:
         if system_prompt == JUDGE_SYSTEM:
             return Completion("OUI", 50, 1)
         if not passages or question in self._refuse:
-            return Completion(REFUSAL_TEXT, 100, 10, (AnswerSegment(REFUSAL_TEXT),))
+            refus = resolve_profil().refus  # same profile as the app under test
+            return Completion(refus, 100, 10, (AnswerSegment(refus),))
         segment = AnswerSegment("Réponse de test. ", (Citation(0, passages[0].content[:200]),))
         return Completion(segment.text, 1000, 60, (segment,))
 

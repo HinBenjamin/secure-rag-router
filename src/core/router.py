@@ -15,10 +15,11 @@ from typing import Literal, Protocol
 
 import httpx2
 
+from src.core.profil import SiteProfil, load_profil
 from src.core.security import Role, can_access
 
-PROMPT_VERSION = "v3"
-REFUSAL_TEXT = "Les avis fournis ne permettent pas de répondre."
+PROMPT_VERSION = "v4"
+REFUSAL_TEXT = "Les documents fournis ne permettent pas de répondre."  # generique profile; Anses: its profile
 ANTHROPIC_BASE_URL = "https://api.anthropic.com"
 ANTHROPIC_VERSION = "2026-10-21"
 DEFAULT_BASE_URL = ANTHROPIC_BASE_URL
@@ -95,14 +96,17 @@ def resolve_prompt_version() -> str:
     return (os.getenv("PROMPT_VERSION") or "").strip() or PROMPT_VERSION
 
 
-def load_system_prompt(version: str = PROMPT_VERSION) -> str:
+def load_system_prompt(version: str = PROMPT_VERSION, profil: "SiteProfil | None" = None) -> str:
+    """v4 and later take the profile's domain and refusal sentence; v1-v3 are returned as written."""
     if not re.fullmatch(r"v\d+", version):
         raise ValueError(f"invalid prompt version: {version!r}")
     path = _PROMPTS_DIR / f"{version}_system.txt"
     prompt = path.read_text(encoding="utf-8").strip()
     if not prompt:
         raise ValueError(f"empty system prompt: {path}")
-    return prompt
+    profil = profil or load_profil("generique")
+    domaine = f" {profil.domaine}" if profil.domaine else ""
+    return prompt.replace("{domaine}", domaine).replace("{refus}", profil.refus)
 
 
 @dataclass(frozen=True)
@@ -496,6 +500,7 @@ class Router:
         system_prompt: str,
         prompt_version: str = PROMPT_VERSION,
         max_classification: Role = Role.ADMIN,
+        refusal_text: str = REFUSAL_TEXT,
     ) -> None:
         if small.tier != "small" or large.tier != "large":
             raise ValueError("small/large model specs have the wrong tiers")
@@ -507,6 +512,7 @@ class Router:
         self._system_prompt = system_prompt
         self._prompt_version = prompt_version
         self._max_classification = max_classification
+        self._refusal_text = refusal_text
 
     def route(self, question: str) -> RoutingDecision:
         folded = _fold(question)
@@ -540,7 +546,7 @@ class Router:
 
         if not passages:
             # Nothing to answer from: refuse here, the question never leaves.
-            completion = Completion(REFUSAL_TEXT, 0, 0)
+            completion = Completion(self._refusal_text, 0, 0)
         else:
             try:
                 completion = self._gateway.complete(
@@ -581,11 +587,11 @@ class Router:
             completion_tokens=completion.completion_tokens,
             cost_usd=cost_usd,
             segments=completion.segments,
-            refused=_is_refusal(completion),
+            refused=_is_refusal(completion, self._refusal_text),
         )
 
 
-def _is_refusal(completion: Completion) -> bool:
-    if REFUSAL_TEXT in completion.text:
+def _is_refusal(completion: Completion, refusal_text: str) -> bool:
+    if refusal_text in completion.text:
         return True
     return bool(completion.segments) and not any(s.citations for s in completion.segments)

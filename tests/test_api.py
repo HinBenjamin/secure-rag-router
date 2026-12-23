@@ -21,6 +21,7 @@ from evals.run_evals import (
 )
 from evals.run_evals import main as run_evals_main
 from src.api.main import app, create_app
+from src.core.profil import load_profil
 from src.core.router import (
     PROMPT_VERSION,
     REFUSAL_TEXT,
@@ -643,6 +644,24 @@ def test_prompt_version_env_selects_v2(monkeypatch: pytest.MonkeyPatch) -> None:
     ).json()
     assert body["routing"]["prompt_version"] == "v2"
     assert fake.calls[0][1] == load_system_prompt("v2")
+
+
+def test_v3_with_generique_refuses_to_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PROMPT_VERSION", "v3")
+    with pytest.raises(ValueError, match="refusal"):
+        create_app(gateway=FakeGateway(), settings=TEST_SETTINGS, profil=load_profil("generique"))
+    create_app(gateway=FakeGateway(), settings=TEST_SETTINGS, profil=load_profil("anses"))
+
+
+def test_anses_profile_answers_with_its_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
+    gateway = CitingGateway([[]], text="Les avis fournis ne permettent pas de répondre.")
+    client = TestClient(create_app(gateway=gateway, settings=TEST_SETTINGS, profil=load_profil("anses")))
+    body = _query(client, "Horaires et accès au siège ?", PUBLIC_HEADERS).json()
+    assert body["refused"] and body["answer"] == "Les avis fournis ne permettent pas de répondre."
+    fake = FakeGateway()
+    _query(TestClient(create_app(gateway=fake, settings=TEST_SETTINGS, profil=load_profil("anses"))),
+           "Horaires et accès au siège ?", PUBLIC_HEADERS)
+    assert fake.calls[0][1] == load_system_prompt("v4", load_profil("anses"))
 
 
 def test_router_settings_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
