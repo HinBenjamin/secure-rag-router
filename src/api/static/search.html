@@ -393,7 +393,7 @@
       results.replaceChildren();
       answerEl.hidden = true;
       statusEl.textContent = "Recherche…";
-      run(0);
+      profilPret.then(function () { run(0); });
     });
     more.addEventListener("click", function () { run(current.shown); });
     document.getElementById("fiche-close").addEventListener("click", function () { dialog.close(); });
