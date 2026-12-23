@@ -154,3 +154,27 @@ def test_pdf_comes_from_the_release_loaded_at_start(
     (tmp_path / "current.tmp").symlink_to(Path("releases") / "B")
     (tmp_path / "current.tmp").replace(tmp_path / "current")
     assert client.get("/v1/documents/pub.pdf/pdf", headers=PUBLIC).content == b"%PDF-1.4 A"
+
+
+def test_recent_documents_newest_first_undated_last_and_limited() -> None:
+    from src.core.security import Role
+    from src.domain.documents import DocumentIndex
+
+    def doc(file: str, published_at: str, classification: str = "public") -> DocumentInfo:
+        return DocumentInfo(file=file, title=file, published_at=published_at, classification=classification)
+
+    index = DocumentIndex([doc("a.pdf", "2021-01-01"), doc("b.pdf", "s.d."), doc("c.pdf", "2024-05-02"),
+                           doc("d.pdf", "2025-01-01", "interne")])
+    assert [d.file for d in index.recent(Role.PUBLIC, 5)] == ["c.pdf", "a.pdf", "b.pdf"]
+    assert [d.file for d in index.recent(Role.INTERNE, 2)] == ["d.pdf", "c.pdf"]
+
+
+def test_recent_documents_endpoint_hides_what_the_role_cannot_read(setup: TestClient) -> None:
+    response = setup.get("/v1/documents?limite=10", headers=PUBLIC)
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "private, no-store"
+    files = {d["file"] for d in response.json()["documents"]}
+    assert files == {"pub.pdf", SPACED}
+    assert "summary" not in response.json()["documents"][0]
+    assert setup.get("/v1/documents").status_code == 401
+    assert setup.get("/v1/documents?limite=0", headers=PUBLIC).status_code == 422

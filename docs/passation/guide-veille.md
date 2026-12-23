@@ -21,6 +21,7 @@ Copier le PDF dans le dossier partagé, dans le sous-dossier qui correspond à q
 - Un même fichier ne doit être que dans un seul sous-dossier. Deux noms qui ne diffèrent que par les majuscules, les accents ou la ponctuation (`Avis 2023.pdf` et `avis_2023.pdf`) bloquent la mise à jour : en renommer un.
 - Déplacer un PDF d'un sous-dossier à l'autre change qui le voit, dès la nuit suivante.
 - Supprimer un PDF le retire de la recherche, dès la nuit suivante.
+- Depuis le site, la direction peut aussi glisser les PDF sur la page d'accueil (zone « Ajouter des PDF ») en choisissant qui pourra les lire ; ils arrivent dans le même sous-dossier et suivent les mêmes règles. Le niveau proposé d'office est « Direction » : un oubli cache un avis, il ne l'expose jamais.
 - Si le numéro de saisine, le titre ou la date ne sont pas lus correctement, les écrire dans `metadonnees.csv` (colonnes `fichier,titre,saisine,date`, date au format AAAA-MM-JJ).
 
 ## Chercher

@@ -17,8 +17,14 @@ services:
       ACCESS_LOG_PATH: /logs/access.jsonl
       LLM_MAX_CLASSIFICATION: public
       PROFIL: anses
+      DEPOT_PATH: /depot
     volumes:
       - /var/lib/veille/published:/published:ro
+      # PDF drop from the site (direction only): the three level folders only, never listes/.
+      # Remove these three lines and DEPOT_PATH to turn the drop off.
+      - /srv/veille/public:/depot/public
+      - /srv/veille/interne:/depot/interne
+      - /srv/veille/admin:/depot/admin
       # a folder, not the file: the accounts CLI replaces users.json, a file mount would keep the old one
       - /etc/veille/comptes:/config:ro
       - /var/log/veille:/logs

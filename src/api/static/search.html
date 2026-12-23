@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
+  <meta name="color-scheme" content="dark">
   <title data-texte="outil">Recherche documentaire</title>
   <style>
     :root {
@@ -56,8 +56,26 @@
     dialog::backdrop { background: rgba(23, 33, 28, 0.4); }
     .conclusions { white-space: pre-wrap; background: var(--bg); padding: 12px 16px; border-radius: 8px; max-height: 50vh; overflow: auto; }
     .dialog-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; }
+    .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-top: 20px; }
+    .panel h2 { font-size: 1.1rem; margin: 0 0 12px; }
+    .recents { list-style: none; margin: 0; padding: 0; }
+    .recents li { padding: 10px 0; border-top: 1px solid var(--line); }
+    .recents li:first-child { border-top: 0; padding-top: 0; }
+    .recents .meta { margin: 2px 0 0; }
+    .recents .link { text-align: left; font-weight: 600; }
+    .depot-level { display: flex; align-items: center; gap: 10px; margin: 12px 0; flex-wrap: wrap; }
+    .depot-level label { font-weight: 600; }
+    select { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+    .dropzone { border: 2px dashed var(--line); border-radius: 12px; padding: 28px 16px; text-align: center; background: var(--bg); transition: border-color .15s, background .15s; }
+    .dropzone.over { border-color: var(--accent); background: var(--accent-wash); }
+    .dropzone p { margin: 0 0 12px; }
+    .depot-results { list-style: none; margin: 12px 0 0; padding: 0; }
+    .depot-results li { padding: 6px 0; }
+    .depot-results .ko { color: var(--danger); }
+    .depot-results .ok { color: var(--accent); }
     @media (max-width: 600px) { .page { grid-template-columns: 1fr; } .search-row { flex-direction: column; } }
   </style>
+  <link rel="stylesheet" href="/theme.css">
 </head>
 <body>
 <main>
@@ -78,6 +96,27 @@
     <p class="hint">Tous les termes doivent figurer sur la même page. Majuscules et accents sont ignorés.</p>
     <p class="scope" id="scope" hidden><span id="scope-label"></span> · <button type="button" class="link" id="scope-clear" data-texte="chercher_partout">Chercher dans tous les documents</button></p>
   </form>
+
+  <section id="accueil">
+    <div class="panel" id="recents" hidden>
+      <h2>Derniers ajouts</h2>
+      <ul class="recents" id="recents-list"></ul>
+    </div>
+    <div class="panel" id="depot" hidden>
+      <h2>Ajouter des PDF</h2>
+      <p class="hint">Le fichier rejoint le dossier partagé ; il devient cherchable après la mise à jour de la nuit.</p>
+      <div class="depot-level">
+        <label for="depot-niveau">Qui pourra le lire :</label>
+        <select id="depot-niveau"></select>
+      </div>
+      <div class="dropzone" id="dropzone">
+        <p><strong>Glissez vos PDF ici</strong></p>
+        <button type="button" id="depot-choisir">Choisir des fichiers</button>
+        <input type="file" id="depot-fichiers" accept="application/pdf,.pdf" multiple hidden>
+      </div>
+      <ul class="depot-results" id="depot-results" aria-live="polite"></ul>
+    </div>
+  </section>
 
   <section class="doc answer" id="answer" aria-live="polite" hidden></section>
   <p id="status" role="status" aria-live="polite"></p>
@@ -322,6 +361,7 @@
         if (toLogin(response) || !response.ok) return;
         var me = await response.json();
         myRole = me.role;
+        if (me.depot) showDepot();
         document.getElementById("who-name").textContent = "Connecté : " + me.display_name + " (" + (table("profils")[me.role] || me.role) + ") · ";
         document.getElementById("who").hidden = false;
       } catch (e) { /* the search itself reports the outage */ }
@@ -384,12 +424,93 @@
       }
     }
 
+    var accueil = document.getElementById("accueil");
+    var MAX_PDF = 50 * 1024 * 1024;
+
+    async function loadRecents() {
+      try {
+        var response = await fetch("/v1/documents?limite=5", { headers: headers() });
+        if (toLogin(response) || !response.ok) return;
+        var docs = (await response.json()).documents;
+        if (!docs.length) return;
+        var list = document.getElementById("recents-list");
+        docs.forEach(function (doc) {
+          var item = el("li");
+          var open = el("button", "link", docTitle(doc.title));
+          open.type = "button";
+          open.onclick = function () { openFiche(doc.file); };
+          var meta = el("p", "meta");
+          if (doc.reference) meta.appendChild(el("span", null, doc.reference));
+          meta.appendChild(el("span", null, doc.published_at === "s.d." ? "sans date" : "Publié le " + doc.published_at));
+          meta.appendChild(el("span", "badge", table("niveaux")[doc.classification] || doc.classification));
+          item.append(open, meta);
+          list.appendChild(item);
+        });
+        document.getElementById("recents").hidden = false;
+      } catch (e) { /* the home page stays usable without the list */ }
+    }
+
+    function showDepot() {
+      var select = document.getElementById("depot-niveau");
+      // the most restrictive level first: a forgotten choice hides a document, it never exposes it
+      ["admin", "interne", "public"].forEach(function (level) {
+        var option = el("option", null, table("niveaux")[level] || level);
+        option.value = level;
+        select.appendChild(option);
+      });
+      var zone = document.getElementById("dropzone");
+      var picker = document.getElementById("depot-fichiers");
+      document.getElementById("depot-choisir").onclick = function () { picker.click(); };
+      picker.onchange = function () { deposer(Array.from(picker.files)); picker.value = ""; };
+      zone.addEventListener("dragover", function (event) { event.preventDefault(); zone.classList.add("over"); });
+      zone.addEventListener("dragleave", function () { zone.classList.remove("over"); });
+      zone.addEventListener("drop", function (event) {
+        event.preventDefault();
+        zone.classList.remove("over");
+        deposer(Array.from(event.dataTransfer.files));
+      });
+      document.getElementById("depot").hidden = false;
+    }
+
+    async function deposer(files) {
+      var niveau = document.getElementById("depot-niveau").value;
+      var label = table("niveaux")[niveau] || niveau;
+      var list = document.getElementById("depot-results");
+      for (var i = 0; i < files.length; i++) {
+        var file = files[i];
+        var item = el("li", null, file.name + " : envoi…");
+        list.prepend(item);
+        if (file.size > MAX_PDF) { item.textContent = "✗ " + file.name + " : fichier trop gros (50 Mo au plus)."; item.className = "ko"; continue; }
+        try {
+          var response = await fetch("/v1/depot?niveau=" + encodeURIComponent(niveau) + "&nom=" + encodeURIComponent(file.name),
+            { method: "POST", headers: { "Content-Type": "application/pdf" }, body: file });
+          if (toLogin(response)) return;
+          if (response.status === 201) {
+            item.textContent = "✓ " + file.name + " : déposé (" + label + "), cherchable après la mise à jour de la nuit.";
+            item.className = "ok";
+          } else {
+            var body = await response.json().catch(function () { return {}; });
+            item.textContent = "✗ " + file.name + " : " + (typeof body.detail === "string" ? body.detail : "dépôt refusé.");
+            item.className = "ko";
+          }
+        } catch (e) {
+          item.textContent = "✗ " + file.name + " : le service ne répond pas.";
+          item.className = "ko";
+        }
+      }
+    }
+
+    // a file dropped beside the zone would replace the page with the PDF
+    window.addEventListener("dragover", function (event) { event.preventDefault(); });
+    window.addEventListener("drop", function (event) { event.preventDefault(); });
+
     askButton.addEventListener("click", ask);
-    profilPret.then(function () { loadMe(); loadStatus(); });
+    profilPret.then(function () { loadMe(); loadStatus(); loadRecents(); });
 
     form.addEventListener("submit", function (event) {
       event.preventDefault();
       current = { query: input.value.trim(), offset: 0, total: 0, shown: 0, groups: {} };
+      accueil.hidden = true;
       results.replaceChildren();
       answerEl.hidden = true;
       statusEl.textContent = "Recherche…";

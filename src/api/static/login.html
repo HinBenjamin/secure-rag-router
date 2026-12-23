@@ -17,6 +17,7 @@
     #error { color: #9b1c1c; margin: 0 0 4px; }
     .hint { color: var(--muted); font-size: 0.85rem; margin-top: 14px; }
   </style>
+  <link rel="stylesheet" href="/theme.css">
 </head>
 <body>
 <main>
@@ -27,7 +28,7 @@
     <input id="user_id" name="user_id" autocomplete="username" required maxlength="64" autofocus>
     <label for="password">Mot de passe</label>
     <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="200">
-    <button type="submit">Se connecter</button>
+    <button class="primary" type="submit">Se connecter</button>
   </form>
   <p class="hint">Mot de passe oublié ou compte bloqué : voir avec la DSI.</p>
 </main>
