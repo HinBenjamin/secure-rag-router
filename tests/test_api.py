@@ -1238,3 +1238,9 @@ def test_page_fallback_texts_are_the_generique_profile(page: str) -> None:
     html = (STATIC / page).read_text(encoding="utf-8")
     fallback = json.loads(re.search(r"var DEFAUT = (\{.*?\});\n", html, flags=re.S).group(1))
     assert fallback == load_profil("generique").interface
+
+
+def test_search_waits_for_the_profile_texts() -> None:
+    # a search sent before /v1/profil answers would label the cards with the generic texts
+    html = SEARCH_HTML_PATH.read_text(encoding="utf-8")
+    assert "profilPret.then(function () { run(0); });" in html and "\n      run(0);\n" not in html

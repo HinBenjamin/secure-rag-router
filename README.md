@@ -91,8 +91,10 @@ Par défaut, le client appelle l'API Claude : `POST {LLM_BASE_URL}/v1/messages`,
 | `LLM_LARGE_INPUT_USD_PER_MTOK` | `2.00` (`2.00`) | Prix d'entrée du grand modèle, en USD par million de tokens. |
 | `LLM_LARGE_OUTPUT_USD_PER_MTOK` | `10.00` (`8.00`) | Prix de sortie du grand modèle, en USD par million de tokens. |
 | `LLM_TIMEOUT_SECONDS` | `20.0` | Délai maximal d'un appel modèle. |
-| `PROMPT_VERSION` | `v3` | Prompt système chargé depuis `src/prompts/<version>_system.txt` (`v3` : citations natives et phrase de refus ; `v1` : démo Atlas Labs ; `v2` : neutre). |
-| `DOCUMENTS_PATH` | aucun | Fiches des avis (`documents.jsonl` : saisine, date, conclusions). Sans elle, `/v1/documents/...` répond 404. |
+| `PROMPT_VERSION` | `v4` | Prompt système chargé depuis `src/prompts/<version>_system.txt` (`v4` : citations natives et phrase de refus du profil ; `v3` : idem, profil `anses` seulement ; `v1` : démo Atlas Labs ; `v2` : neutre). |
+| `PROFIL` | `generique` | Profil livré (`generique`, `anses`) : textes des pages et phrase de refus. Voir « Profils ». |
+| `PROFIL_PATH` | aucun | Fichier de profil d'un client ; prioritaire sur `PROFIL`. Un profil invalide bloque le démarrage. |
+| `DOCUMENTS_PATH` | aucun | Fiches des documents (`documents.jsonl` : référence, date, synthèse ; un fichier 1.1.0 avec `saisine` et `conclusions` est encore lu). Sans elle, `/v1/documents/...` répond 404. |
 | `PDF_DIR` | aucun | Dossier des PDF servis par `/v1/documents/{file}/pdf`, après contrôle des droits. |
 | `LLM_MAX_CLASSIFICATION` | `public` avec `anthropic`, sinon `admin` | Classification la plus haute envoyée au LLM (`public`, `interne`, `admin`). Avec `anthropic`, la passerelle refuse de toute façon tout passage non public. |
 | `CORPUS_PATH` | `data/corpus.jsonl` | Corpus JSONL chargé au démarrage (une ligne par passage, validée au chargement). |
