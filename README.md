@@ -2,7 +2,9 @@
 
 [![evals](https://github.com/HinBenjamin/secure-rag-router/actions/workflows/evals.yml/badge.svg)](https://github.com/HinBenjamin/secure-rag-router/actions/workflows/evals.yml)
 
-API FastAPI de RAG sécurisé : chaque utilisateur ne voit que les documents autorisés par son rôle, les PII sont masquées avant l'appel LLM, et un routeur choisit entre petit et grand modèle avec fallback. Projet portfolio orienté fiabilité, sécurité, FinOps et évaluation.
+Recherche et RAG sécurisés sur des documents PDF déposés par niveau d'accès : chaque utilisateur ne voit que les documents autorisés par son rôle, les PII sont masquées avant l'appel LLM, et un routeur choisit entre petit et grand modèle avec fallback. Projet portfolio orienté fiabilité, sécurité, FinOps et évaluation.
+
+Le produit est générique ; ce qui est propre à un client (vocabulaire des pages, phrase de refus de l'IA, règles de lecture des PDF) tient dans un **profil** (voir « Profils »). Le profil `anses`, sur des avis de l'Anses, sert d'exemple d'adaptation à un client ; les chiffres et exemples ci-dessous viennent de lui. Version Anses livrée : tag `anses-1.1.0`.
 
 > **Statut : projet complet (étape 5).** API, routeur, sécurité, télémétrie, évaluation, Docker et CI GitHub Actions sont livrés. Sans `LLM_API_KEY`, `/healthz` fonctionne mais `/v1/query` répond `503`.
 
@@ -99,12 +101,35 @@ Les prix par défaut sont indicatifs et doivent être alignés sur la grille tar
 
 ## Couche IA
 
-`/v1/query` et le bouton « Poser la question » de la page de recherche rendent une réponse de 3 à 6 phrases ; chaque phrase porte ses numéros `[n]`, un numéro par couple (fichier, page), qui ouvrent le PDF à la page citée. Les citations viennent de l'API (blocs `search_result`) : le modèle ne peut citer qu'un passage reçu, et une citation hors des passages envoyés donne 502. Sans appui dans les avis, la réponse est exactement « Les avis fournis ne permettent pas de répondre. » (`refused: true`, aucune citation).
+`/v1/query` et le bouton « Poser la question » de la page de recherche rendent une réponse de 3 à 6 phrases ; chaque phrase porte ses numéros `[n]`, un numéro par couple (fichier, page), qui ouvrent le PDF à la page citée. Les citations viennent de l'API (blocs `search_result`) : le modèle ne peut citer qu'un passage reçu, et une citation hors des passages envoyés donne 502. Sans appui dans les documents, la réponse est exactement la phrase de refus du profil (générique : « Les documents fournis ne permettent pas de répondre. » ; `anses` : « Les avis fournis ne permettent pas de répondre. ») (`refused: true`, aucune citation).
 
 - Activation : `LLM_API_KEY` (et `LLM_PROVIDER`, défaut `anthropic`). Sans clé, la page affiche « Les questions sont indisponibles pour le moment ; la recherche fonctionne. ».
 - Aucun passage interne n'atteint Claude : plafond `public` par défaut avec `anthropic`, contrôlé dans le routeur puis dans la passerelle, avant tout appel.
 - Mesure : `python -m evals.answers_eval --questions <questions.jsonl> [--fake] --out RESULTS-ia.md` (citation juste, refus hors corpus, fuites, fidélité jugée par le grand modèle, coût, latence p95). Sans clé, `--fake` mesure la chaîne avec une fausse passerelle.
 - Statut : **non mesuré sur l'API réelle** (pas encore de clé) ; `RESULTS-ia.md` vient du mode `--fake`.
+
+## Profils
+
+`PROFIL=anses` choisit un profil livré (`src/profils/`) ; `PROFIL_PATH=/chemin/client.toml` choisit le fichier d'un client (prioritaire). Sans rien : `generique` (« documents », « Fiche du document »…). Le même fichier sert aux deux dépôts : le site lit `[interface]` et `[ia]`, le pipeline `[reference]`, `[titre]` et `[resume]`. Une clé absente prend la valeur de `generique.toml` ; une clé inconnue arrête le démarrage. Les pages lisent leurs textes sur `GET /v1/profil` (sans connexion, textes d'interface seulement).
+
+Exemple minimal pour un client :
+
+```toml
+[interface]
+outil = "Recherche dans les notes"
+fiche = "Fiche de la note"
+chercher_dans = "Chercher dans cette note"
+dans_n = { un = "dans {n} note", plusieurs = "dans {n} notes" }
+
+[ia]
+refus = "Les notes fournies ne permettent pas de répondre."
+```
+
+Chaque phrase est écrite en entier (jamais composée à partir d'un nom) ; une phrase avec un nombre donne ses deux formes, avec `{n}`. Le prompt `v4` (défaut) reprend la phrase de refus du profil ; le site refuse de démarrer si le prompt choisi en annonce une autre (ex. `PROMPT_VERSION=v3` hors profil `anses`).
+
+### Profil Anses : exemple d'adaptation à un client
+
+`src/profils/anses.toml` (site) et `src/ingest/profils/anses.toml` (pipeline) : numéro de saisine `AAAA-SA-NNNN`, titre « AVIS relatif à … », section « Conclusions et recommandations » de l'agence, libellés « Conseiller terrain / Chargé de veille / Direction ». Avec ce profil, le site et le pipeline rendent exactement ce que rendait la version `anses-1.1.0`.
 
 ## Comptes de démonstration
 

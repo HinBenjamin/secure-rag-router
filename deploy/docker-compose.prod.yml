@@ -16,6 +16,7 @@ services:
       USERS_PATH: /config/users.json
       ACCESS_LOG_PATH: /logs/access.jsonl
       LLM_MAX_CLASSIFICATION: public
+      PROFIL: anses
     volumes:
       - /var/lib/veille/published:/published:ro
       # a folder, not the file: the accounts CLI replaces users.json, a file mount would keep the old one
@@ -36,6 +37,8 @@ services:
     image: doc-ingestion-pipeline:1.1.0
     profiles: ["ingest"]
     network_mode: none
+    environment:
+      PROFIL: anses
     volumes:
       - /srv/veille:/inbox:ro
       - /var/lib/veille/cache:/cache
