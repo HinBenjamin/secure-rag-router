@@ -250,9 +250,14 @@ def create_app(
         return MeResponse(user_id=identity.user_id, display_name=identity.display_name, role=identity.role)
 
     @app.get("/v1/profil", tags=["ops"])
-    def profil_texts(response: Response) -> dict:
-        """Page texts of the profile; no login (the login page needs them); never the AI settings."""
+    def profil_texts(request: Request, response: Response) -> dict:
+        """Page texts of the profile, never the AI settings. Without login only the tool name: the login
+        page needs nothing else, and a client's other texts (examples, level names) stay inside."""
         response.headers["Cache-Control"] = NO_STORE
+        try:
+            get_identity(request, request.headers.get("X-API-Key"))
+        except HTTPException:
+            return {"outil": profil.interface["outil"]}
         return profil.interface
 
     @app.get("/healthz", response_model=HealthResponse, tags=["ops"])

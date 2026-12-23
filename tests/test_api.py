@@ -1216,8 +1216,10 @@ def _visible_text(html: str) -> str:
 
 def test_profil_endpoint_is_public_and_interface_only() -> None:
     client = TestClient(create_app(gateway=FakeGateway(), settings=TEST_SETTINGS, profil=load_profil("anses")))
-    response = client.get("/v1/profil")
-    assert response.status_code == 200
+    anonymous = client.get("/v1/profil")
+    assert anonymous.status_code == 200
+    assert anonymous.json() == {"outil": "Recherche dans les avis"}  # the login page needs nothing else
+    response = client.get("/v1/profil", headers=PUBLIC_HEADERS)
     body = response.json()
     assert body["fiche"] == "Fiche de l'avis" and body["profils"]["interne"] == "Chargé de veille"
     assert "refus" not in body and "domaine" not in body
