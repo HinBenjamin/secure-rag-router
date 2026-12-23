@@ -173,6 +173,18 @@ class StatusResponse(BaseModel):
     rejected_lists: list[str] = Field(default_factory=list, description="Listes officielles mises de côté.")
 
 
+class RecentDocument(BaseModel):
+    file: str
+    title: str
+    reference: str
+    published_at: str
+    classification: Role
+
+
+class RecentDocumentsResponse(BaseModel):
+    documents: list[RecentDocument]
+
+
 class MeResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

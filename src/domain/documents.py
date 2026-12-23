@@ -56,6 +56,12 @@ class DocumentIndex:
                 documents.append(document)
         return cls(documents)
 
+    def recent(self, role: Role, limit: int) -> list[DocumentInfo]:
+        """Newest first by ISO date; undated ("s.d.") last."""
+        readable = [d for d in self._by_file.values() if can_access(role, d.classification)]
+        readable.sort(key=lambda d: (d.published_at[:1].isdigit(), d.published_at), reverse=True)
+        return readable[:limit]
+
     def get(self, file: str, role: Role) -> DocumentInfo | None:
         document = self._by_file.get(file)
         if document is None or not can_access(role, document.classification):

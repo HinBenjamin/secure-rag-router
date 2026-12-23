@@ -9,7 +9,7 @@ from time import perf_counter
 from urllib.parse import parse_qs
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.responses import FileResponse, RedirectResponse
 
 from src.api.schemas import (
@@ -18,6 +18,8 @@ from src.api.schemas import (
     QueryRequest,
     CitationOut,
     QueryResponse,
+    RecentDocument,
+    RecentDocumentsResponse,
     RoutingInfo,
     SegmentOut,
     SearchHit,
@@ -369,6 +371,16 @@ def create_app(
     def value_changes(response: Response, identity: Identity = Depends(get_identity)) -> ChangesResponse:
         response.headers["Cache-Control"] = NO_STORE
         return ChangesResponse(changes=_registry_or_404().new_changes(identity.role))
+
+    @app.get("/v1/documents", response_model=RecentDocumentsResponse, tags=["documents"])
+    def recent_documents(
+        response: Response, limite: int = Query(5, ge=1, le=50), identity: Identity = Depends(get_identity)
+    ) -> RecentDocumentsResponse:
+        response.headers["Cache-Control"] = NO_STORE
+        return RecentDocumentsResponse(documents=[
+            RecentDocument(**d.model_dump(include={"file", "title", "reference", "published_at", "classification"}))
+            for d in documents.recent(identity.role, limite)
+        ])
 
     @app.get("/v1/documents/{file}", response_model=DocumentInfo, tags=["documents"])
     def document_fiche(
