@@ -79,6 +79,7 @@ INDEX_HTML = Path(__file__).resolve().parent / "static" / "index.html"
 SEARCH_HTML = Path(__file__).resolve().parent / "static" / "search.html"
 LOGIN_HTML = Path(__file__).resolve().parent / "static" / "login.html"
 VALUES_HTML = Path(__file__).resolve().parent / "static" / "values.html"
+THEME_CSS = Path(__file__).resolve().parent / "static" / "theme.css"
 # Access depends on the X-API-Key header, which shared caches do not key on.
 NO_STORE = "private, no-store"
 T = TypeVar("T")
@@ -210,6 +211,10 @@ def create_app(
         if session_identity(request) is None:
             return RedirectResponse("/connexion", status_code=status.HTTP_303_SEE_OTHER)
         return FileResponse(VALUES_HTML, media_type="text/html", headers={"Cache-Control": NO_STORE})
+
+    @app.get("/theme.css", include_in_schema=False)
+    def theme() -> FileResponse:
+        return FileResponse(THEME_CSS, media_type="text/css", headers={"Cache-Control": "public, max-age=3600"})
 
     @app.get("/connexion", include_in_schema=False)
     def login_page() -> FileResponse:

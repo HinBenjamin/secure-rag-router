@@ -1244,3 +1244,14 @@ def test_search_waits_for_the_profile_texts() -> None:
     # a search sent before /v1/profil answers would label the cards with the generic texts
     html = SEARCH_HTML_PATH.read_text(encoding="utf-8")
     assert "profilPret.then(function () { run(0); });" in html and "\n      run(0);\n" not in html
+
+
+def test_pixel_theme_is_served_to_every_page_even_before_login() -> None:
+    client = TestClient(create_app(gateway=FakeGateway(), settings=TEST_SETTINGS))
+    response = client.get("/theme.css")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/css")
+    assert '@font-face { font-family: "Pixel"' in response.text
+    static = Path(__file__).resolve().parents[1] / "src" / "api" / "static"
+    for page in ("search.html", "login.html", "values.html"):
+        assert '<link rel="stylesheet" href="/theme.css">' in (static / page).read_text(encoding="utf-8"), page
