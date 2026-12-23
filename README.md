@@ -94,6 +94,7 @@ Par défaut, le client appelle l'API Claude : `POST {LLM_BASE_URL}/v1/messages`,
 | `PROMPT_VERSION` | `v4` | Prompt système chargé depuis `src/prompts/<version>_system.txt` (`v4` : citations natives et phrase de refus du profil ; `v3` : idem, profil `anses` seulement ; `v1` : démo Atlas Labs ; `v2` : neutre). |
 | `PROFIL` | `generique` | Profil livré (`generique`, `anses`) : textes des pages et phrase de refus. Voir « Profils ». |
 | `PROFIL_PATH` | aucun | Fichier de profil d'un client ; prioritaire sur `PROFIL`. Un profil invalide bloque le démarrage. |
+| `DEPOT_PATH` | aucun | Racine du dossier partagé (`public/`, `interne/`, `admin/`) où la direction dépose des PDF depuis le site. Absent : pas de dépôt. |
 | `DOCUMENTS_PATH` | aucun | Fiches des documents (`documents.jsonl` : référence, date, synthèse ; un fichier 1.1.0 avec `saisine` et `conclusions` est encore lu). Sans elle, `/v1/documents/...` répond 404. |
 | `PDF_DIR` | aucun | Dossier des PDF servis par `/v1/documents/{file}/pdf`, après contrôle des droits. |
 | `LLM_MAX_CLASSIFICATION` | `public` avec `anthropic`, sinon `admin` | Classification la plus haute envoyée au LLM (`public`, `interne`, `admin`). Avec `anthropic`, la passerelle refuse de toute façon tout passage non public. |
