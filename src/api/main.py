@@ -10,6 +10,7 @@ from urllib.parse import parse_qs
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, RedirectResponse
 
 from src.api.schemas import (
@@ -391,6 +392,9 @@ def create_app(
             if identity.role != Role.ADMIN:
                 raise depot.DepotError(status.HTTP_403_FORBIDDEN, "Seule la direction peut déposer des documents.")
             depot.check(niveau, nom)
+            # not a "simple" type: a same-site form cannot send it without a CORS preflight, which fails here
+            if request.headers.get("content-type") != "application/pdf":
+                raise depot.DepotError(415, "Envoyez le fichier en application/pdf.")
             if int(request.headers.get("content-length") or 0) > depot.MAX_BYTES:
                 raise depot.DepotError(413, "Fichier trop gros (50 Mo au plus).")
             data = bytearray()
@@ -398,7 +402,7 @@ def create_app(
                 data += chunk
                 if len(data) > depot.MAX_BYTES:
                     raise depot.DepotError(413, "Fichier trop gros (50 Mo au plus).")
-            depot.save(depot_root, niveau, nom, bytes(data))
+            await run_in_threadpool(depot.save, depot_root, niveau, nom, data)
         except depot.DepotError as error:
             journal.record("depot", identity.user_id, identity.role.value, f"{niveau}/{nom}"[:250], error.status)
             raise HTTPException(status_code=error.status, detail=str(error)) from None

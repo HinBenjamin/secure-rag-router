@@ -29,7 +29,8 @@ def client(inbox: Path) -> TestClient:
 
 
 def _put(client: TestClient, nom: str, niveau: str = "public", body: bytes = PDF, headers=ADMIN):
-    return client.post("/v1/depot", params={"niveau": niveau, "nom": nom}, content=body, headers=headers)
+    return client.post("/v1/depot", params={"niveau": niveau, "nom": nom}, content=body,
+                       headers={**headers, "Content-Type": "application/pdf"})
 
 
 def test_admin_drops_a_pdf_in_the_chosen_level_and_it_is_logged(client: TestClient, inbox: Path) -> None:
@@ -64,7 +65,8 @@ def test_unknown_level_is_refused(client: TestClient, inbox: Path) -> None:
 
 
 @pytest.mark.parametrize("nom", ["../x.pdf", "a/x.pdf", "a\\x.pdf", ".x.pdf", "x.txt", "x", " x.pdf",
-                                 "a\nb.pdf", "!!!.pdf", "a" * 197 + ".pdf"])
+                                 "a\nb.pdf", "!!!.pdf", "a" * 197 + ".pdf", "é" * 150 + ".pdf", "CON.pdf", "lpt1.PDF",
+                                 "a:b.pdf", "a?.pdf", "x\u202egpj.pdf"])
 def test_bad_names_are_refused(client: TestClient, inbox: Path, nom: str) -> None:
     assert _put(client, nom).status_code == 422
     assert [p.name for p in inbox.rglob("*") if p.is_file()] == []
@@ -92,3 +94,47 @@ def test_same_identifier_in_any_level_is_refused(client: TestClient, inbox: Path
 def test_me_says_who_may_drop(client: TestClient) -> None:
     assert client.get("/v1/me", headers=ADMIN).json()["depot"] is True
     assert client.get("/v1/me", headers=INTERNE).json()["depot"] is False
+
+
+def test_a_form_posted_as_text_is_refused(client: TestClient, inbox: Path) -> None:
+    """A same-site page can post text/plain without a preflight: only application/pdf is accepted."""
+    response = client.post("/v1/depot", params={"niveau": "public", "nom": "x.pdf"}, content=PDF,
+                           headers={**ADMIN, "Content-Type": "text/plain"})
+    assert response.status_code == 415
+    assert [p for p in inbox.rglob("*") if p.is_file()] == []
+
+
+def test_a_disk_error_is_a_logged_503_and_leaves_nothing(
+    client: TestClient, inbox: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*_args, **_kwargs):
+        raise PermissionError("hard links not supported")
+
+    monkeypatch.setattr(depot.os, "link", refuse)
+    assert _put(client, "x.pdf").status_code == 503
+    assert [p for p in inbox.rglob("*") if p.is_file()] == []
+    line = json.loads((inbox.parent / "acces.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+    assert (line["event"], line["status"]) == ("depot", 503)
+
+
+def test_the_write_runs_off_the_event_loop(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
+    seen = []
+
+    def save(*_args) -> None:
+        try:
+            asyncio.get_running_loop()
+            seen.append("loop")
+        except RuntimeError:
+            seen.append("thread")
+
+    monkeypatch.setattr(depot, "save", save)
+    assert _put(client, "x.pdf").status_code == 201
+    assert seen == ["thread"]
+
+
+def test_theme_keeps_a_visible_focus_ring() -> None:
+    css = (Path(__file__).resolve().parents[1] / "src" / "api" / "static" / "theme.css").read_text(encoding="utf-8")
+    assert "outline: none" not in css
+    assert "input:focus-visible, select:focus-visible { outline: 2px solid var(--amber)" in css

@@ -32,7 +32,8 @@ form, .doc, .card, .panel, dialog { background: var(--surface); border: 1px soli
 main > form:not(#who), .panel { box-shadow: 8px 8px 0 #141418; }
 form#who { background: none; border: 0; box-shadow: none; }
 input, select { background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 0; caret-color: var(--green); }
-input:focus, select:focus { border-color: var(--violet); outline: none; }
+input:focus, select:focus { border-color: var(--violet); }
+input:focus-visible, select:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
 input::placeholder { color: #8a8a95; }
 button { border-radius: 0; background: var(--raised); color: var(--ink); border: 1px solid var(--line); transition: transform 80ms, box-shadow 80ms; }
 button:hover:not(:disabled):not(.link) { transform: translate(-3px, -3px); box-shadow: 3px 3px 0 var(--violet); border-color: var(--violet); }
