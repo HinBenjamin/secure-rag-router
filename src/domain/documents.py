@@ -1,4 +1,4 @@
-"""Per-document metadata (saisine, date, conclusions) with role filtering.
+"""Per-document metadata (reference, date, summary) with role filtering.
 
 A document a role may not see is reported exactly like an unknown one, so
 the API never reveals that it exists.
@@ -7,7 +7,7 @@ the API never reveals that it exists.
 import os
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from src.core.security import Role, can_access
 
@@ -17,10 +17,11 @@ class DocumentInfo(BaseModel):
 
     file: str = Field(min_length=1, max_length=200)
     title: str = Field(min_length=1, max_length=200)
-    saisine: str = Field(default="", max_length=40)
+    # 1.1.0 files say "saisine" and "conclusions": still read
+    reference: str = Field(default="", max_length=40, validation_alias=AliasChoices("reference", "saisine"))
     published_at: str = Field(min_length=1, max_length=20)
     classification: Role
-    conclusions: str = Field(default="", max_length=20_000)
+    summary: str = Field(default="", max_length=20_000, validation_alias=AliasChoices("summary", "conclusions"))
 
     @field_validator("file")
     @classmethod

@@ -275,7 +275,7 @@ def create_app(
                     classification=match.classification,
                     file=file,
                     page=page,
-                    saisine=document.saisine if document else None,
+                    reference=document.reference if document else None,
                     published_at=document.published_at if document else None,
                     extract=extract,
                     highlights=highlights,

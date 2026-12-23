@@ -1,0 +1,35 @@
+# Profil par défaut : documents PDF quelconques. Chaque phrase est entière (pas de phrase composée).
+[interface]
+outil = "Recherche documentaire"
+exemple = "contrat fournisseur, 2024-015, article 12…"
+aide_aucun = "Vérifiez l'orthographe, ou essayez un autre terme."
+fiche = "Fiche du document"
+fiche_indisponible = "La fiche de ce document n'est pas disponible pour votre profil."
+chercher_dans = "Chercher dans ce document"
+chercher_partout = "Chercher dans tous les documents"
+aucun_dans = "dans ce document."
+aucun_partout = "dans les documents auxquels vous avez accès."
+reference = "Référence"
+reference_absente = "non renseignée"
+resume = "Résumé"
+resume_absent = "Résumé non trouvé dans ce document."
+question_portee = "Revenir à tous les documents pour poser une question"
+reponse_source = "Réponse générée à partir des documents publics — vérifiez les pages citées"
+reponse_internes = "Les documents internes ne sont pas utilisés pour les réponses générées."
+dans_n = { un = "dans {n} document", plusieurs = "dans {n} documents" }
+total_n = { un = "{n} document", plusieurs = "{n} documents" }
+non_integres_n = { un = "{n} document non intégré", plusieurs = "{n} documents non intégrés" }
+
+[interface.niveaux]
+public = "Public"
+interne = "Interne"
+admin = "Restreint"
+
+[interface.profils]
+public = "Accès public"
+interne = "Accès interne"
+admin = "Accès complet"
+
+[ia]
+refus = "Les documents fournis ne permettent pas de répondre."
+domaine = ""

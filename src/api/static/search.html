@@ -193,12 +193,12 @@
       document.getElementById("fiche-title").textContent = doc.title;
       var meta = document.getElementById("fiche-meta");
       meta.replaceChildren(
-        el("span", null, "Saisine " + (doc.saisine || "non renseignée")),
+        el("span", null, "Saisine " + (doc.reference || "non renseignée")),
         el("span", null, "Publié le " + doc.published_at),
         el("span", "badge", LABELS[doc.classification] || doc.classification)
       );
       document.getElementById("fiche-conclusions").textContent =
-        doc.conclusions || "Section « Conclusions et recommandations » non trouvée dans ce document.";
+        doc.summary || "Section « Conclusions et recommandations » non trouvée dans ce document.";
       document.getElementById("fiche-pdf").onclick = function () { openPdf(doc.file, 0); };
       document.getElementById("fiche-scope").onclick = function () { dialog.close(); setScope({ file: doc.file, title: avisTitle(doc.title) }); };
       dialog.showModal();
@@ -209,7 +209,7 @@
       var card = el("section", "avis");
       card.append(el("h2", null, avisTitle(hit.title)));
       var meta = el("p", "meta");
-      if (hit.saisine) meta.append(el("span", null, "Saisine " + hit.saisine));
+      if (hit.reference) meta.append(el("span", null, "Saisine " + hit.reference));
       if (hit.published_at) meta.append(el("span", null, "Publié le " + hit.published_at));
       meta.append(el("span", "badge", LABELS[hit.classification] || hit.classification));
       var fiche = el("button", "link", "Fiche de l'avis");
