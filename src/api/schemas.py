@@ -191,6 +191,7 @@ class MeResponse(BaseModel):
     user_id: str
     display_name: str
     role: Role
+    depot: bool = False
 
 
 class HealthResponse(BaseModel):

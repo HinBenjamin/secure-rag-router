@@ -69,6 +69,7 @@ from src.domain.documents import (
     resolve_documents_path,
     resolve_pdf_dir,
 )
+from src.domain import depot
 from src.domain.extract import make_extract, query_terms
 from src.domain.registry import Registry, SubstanceFiche, resolve_changes_path, resolve_values_path
 from src.domain.retriever import Retriever, resolve_corpus_path, split_source
@@ -160,6 +161,8 @@ def create_app(
     # pinned at start-up like the levels: `current` may move to a new release before the restart
     pdf_root = pdf_dir.resolve() if pdf_dir else None
 
+    depot_root = depot.resolve_depot_path()
+
     def home_path() -> str:
         """Lists only, no avis: the registry is the page worth landing on."""
         return "/valeurs" if registry.available() and len(documents) == 0 else "/recherche"
@@ -249,7 +252,8 @@ def create_app(
     @app.get("/v1/me", response_model=MeResponse, tags=["ops"])
     def me(response: Response, identity: Identity = Depends(get_identity)) -> MeResponse:
         response.headers["Cache-Control"] = NO_STORE
-        return MeResponse(user_id=identity.user_id, display_name=identity.display_name, role=identity.role)
+        return MeResponse(user_id=identity.user_id, display_name=identity.display_name, role=identity.role,
+                          depot=depot_root is not None and identity.role == Role.ADMIN)
 
     @app.get("/v1/profil", tags=["ops"])
     def profil_texts(request: Request, response: Response) -> dict:
@@ -371,6 +375,30 @@ def create_app(
     def value_changes(response: Response, identity: Identity = Depends(get_identity)) -> ChangesResponse:
         response.headers["Cache-Control"] = NO_STORE
         return ChangesResponse(changes=_registry_or_404().new_changes(identity.role))
+
+    @app.post("/v1/depot", status_code=status.HTTP_201_CREATED, tags=["documents"])
+    async def drop_pdf(
+        request: Request, niveau: str, nom: str, identity: Identity = Depends(get_identity)
+    ) -> dict[str, str]:
+        if depot_root is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Dépôt non configuré")
+        try:
+            if identity.role != Role.ADMIN:
+                raise depot.DepotError(status.HTTP_403_FORBIDDEN, "Seule la direction peut déposer des documents.")
+            depot.check(niveau, nom)
+            if int(request.headers.get("content-length") or 0) > depot.MAX_BYTES:
+                raise depot.DepotError(413, "Fichier trop gros (50 Mo au plus).")
+            data = bytearray()
+            async for chunk in request.stream():
+                data += chunk
+                if len(data) > depot.MAX_BYTES:
+                    raise depot.DepotError(413, "Fichier trop gros (50 Mo au plus).")
+            depot.save(depot_root, niveau, nom, bytes(data))
+        except depot.DepotError as error:
+            journal.record("depot", identity.user_id, identity.role.value, f"{niveau}/{nom}"[:250], error.status)
+            raise HTTPException(status_code=error.status, detail=str(error)) from None
+        journal.record("depot", identity.user_id, identity.role.value, f"{niveau}/{nom}", status.HTTP_201_CREATED)
+        return {"nom": nom, "niveau": niveau}
 
     @app.get("/v1/documents", response_model=RecentDocumentsResponse, tags=["documents"])
     def recent_documents(

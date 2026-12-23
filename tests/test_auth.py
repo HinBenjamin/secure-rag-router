@@ -65,7 +65,8 @@ def test_login_sets_strict_httponly_cookie(auth_client: TestClient) -> None:
     assert response.status_code == 303 and response.headers["location"] == "/recherche"
     cookie = response.headers["set-cookie"].lower()
     assert "httponly" in cookie and "samesite=strict" in cookie and "secure" not in cookie
-    assert auth_client.get("/v1/me").json() == {"user_id": "cmorel", "display_name": "Claire Morel", "role": "interne"}
+    assert auth_client.get("/v1/me").json() == {"user_id": "cmorel", "display_name": "Claire Morel", "role": "interne",
+                                                 "depot": False}
 
 
 def test_unknown_user_and_wrong_password_look_the_same(auth_client: TestClient) -> None:
