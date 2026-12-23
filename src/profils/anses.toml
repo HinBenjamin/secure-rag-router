@@ -1,0 +1,35 @@
+# Profil Anses : textes de la version livrée (anses-1.1.0).
+[interface]
+outil = "Recherche dans les avis"
+exemple = "glyphosate LMR, 94-75-7, 2021-SA-0123…"
+aide_aucun = "Vérifiez l'orthographe, ou essayez un autre nom (nom commercial, numéro CAS)."
+fiche = "Fiche de l'avis"
+fiche_indisponible = "La fiche de cet avis n'est pas disponible pour votre profil."
+chercher_dans = "Chercher dans cet avis"
+chercher_partout = "Chercher dans tous les avis"
+aucun_dans = "dans cet avis."
+aucun_partout = "dans les avis auxquels vous avez accès."
+reference = "Saisine"
+reference_absente = "non renseignée"
+resume = "Conclusions et recommandations"
+resume_absent = "Section « Conclusions et recommandations » non trouvée dans ce document."
+question_portee = "Revenir à tous les avis pour poser une question"
+reponse_source = "Réponse générée à partir des avis publics — vérifiez les pages citées"
+reponse_internes = "Les avis internes ne sont pas utilisés pour les réponses générées."
+dans_n = { un = "dans {n} avis", plusieurs = "dans {n} avis" }
+total_n = { un = "{n} avis", plusieurs = "{n} avis" }
+non_integres_n = { un = "{n} avis non intégré", plusieurs = "{n} avis non intégrés" }
+
+[interface.niveaux]
+public = "Public"
+interne = "Interne"
+admin = "Direction"
+
+[interface.profils]
+public = "Conseiller terrain"
+interne = "Chargé de veille"
+admin = "Direction"
+
+[ia]
+refus = "Les avis fournis ne permettent pas de répondre."
+domaine = "de veille scientifique et réglementaire"

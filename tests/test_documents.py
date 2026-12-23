@@ -49,13 +49,13 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
         [
             {
                 "file": file,
-                "title": f"Avis {saisine}",
-                "saisine": saisine,
+                "title": f"Avis {reference}",
+                "reference": reference,
                 "published_at": "2023-01-01",
                 "classification": classification,
-                "conclusions": conclusions,
+                "summary": summary,
             }
-            for file, classification, saisine, conclusions in DOCUMENTS + documents_rows
+            for file, classification, reference, summary in DOCUMENTS + documents_rows
         ],
     )
     pdf_dir = tmp_path / "pdf"
@@ -69,12 +69,12 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     return TestClient(create_app())
 
 
-def test_interne_user_gets_interne_fiche_with_conclusions(setup: TestClient) -> None:
+def test_interne_user_gets_interne_fiche_with_summary(setup: TestClient) -> None:
     response = setup.get("/v1/documents/int.pdf", headers=INTERNE)
     assert response.status_code == 200
     body = response.json()
-    assert body["saisine"] == "2022-SA-0002"
-    assert body["conclusions"] == "Conclusion interne."
+    assert body["reference"] == "2022-SA-0002"
+    assert body["summary"] == "Conclusion interne."
 
 
 def test_public_user_gets_404_on_interne_fiche_and_pdf(setup: TestClient) -> None:
@@ -113,11 +113,11 @@ def test_documents_not_configured_is_404(monkeypatch: pytest.MonkeyPatch) -> Non
     assert client.get("/v1/documents/pub.pdf/pdf", headers=ADMIN).status_code == 404
 
 
-def test_search_hit_has_saisine_and_date(setup: TestClient) -> None:
+def test_search_hit_has_reference_and_date(setup: TestClient) -> None:
     hit = setup.post(
         "/v1/search", json={"query": "glyphosate"}, headers=PUBLIC
     ).json()["hits"][0]
-    assert (hit["file"], hit["saisine"], hit["published_at"]) == (
+    assert (hit["file"], hit["reference"], hit["published_at"]) == (
         "pub.pdf", "2021-SA-0001", "2023-01-01"
     )
 
@@ -126,7 +126,7 @@ def test_search_hit_has_saisine_and_date(setup: TestClient) -> None:
 def test_document_info_rejects_path_in_file(file: str) -> None:
     with pytest.raises(ValidationError):
         DocumentInfo(
-            file=file, title="t", saisine="s", published_at="2023", classification="public"
+            file=file, title="t", reference="s", published_at="2023", classification="public"
         )
 
 

@@ -1,6 +1,8 @@
 from dataclasses import replace
 import json
 import logging
+import re
+import unicodedata
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -21,6 +23,7 @@ from evals.run_evals import (
 )
 from evals.run_evals import main as run_evals_main
 from src.api.main import app, create_app
+from src.core.profil import load_profil
 from src.core.router import (
     PROMPT_VERSION,
     REFUSAL_TEXT,
@@ -204,11 +207,10 @@ SEARCH_HTML_PATH = Path(__file__).resolve().parents[1] / "src" / "api" / "static
 def test_search_page_has_ask_mode() -> None:
     html = SEARCH_HTML_PATH.read_text(encoding="utf-8")
     for marker in ('id="ask"', "Poser la question", 'fetch("/v1/query"', "Réponse en cours…",
-                   "Réponse générée à partir des avis publics — vérifiez les pages citées",
-                   "Les avis internes ne sont pas utilisés pour les réponses générées.",
+                   'texte("reponse_source")', 'texte("reponse_internes")',
                    "Les questions sont indisponibles pour le moment ; la recherche fonctionne.",
                    "Question trop courte (3 caractères minimum).",
-                   "Revenir à tous les avis pour poser une question"):
+                   'texte("question_portee")'):
         assert marker in html
     assert "innerHTML" not in html
 
@@ -225,8 +227,8 @@ def test_search_page_is_served() -> None:
     assert '<form id="search-form" method="post"' in html  # no JS: query must not go into the URL
     # updated_at carries the server's offset (UTC in the container): show Paris time, not its digits
     assert 'timeZone: "Europe/Paris"' in html
-    # « Chercher dans cet avis » (fiche and each avis card), sent as `file`, with a way back to all avis
-    for marker in ("Chercher dans cet avis", "file: scope", 'id="scope-clear"'):
+    # « Chercher dans ce document » (fiche and each card), sent as `file`, with a way back to all documents
+    for marker in ('texte("chercher_dans")', "file: scope", 'id="scope-clear"'):
         assert marker in html
 
 
@@ -643,6 +645,24 @@ def test_prompt_version_env_selects_v2(monkeypatch: pytest.MonkeyPatch) -> None:
     ).json()
     assert body["routing"]["prompt_version"] == "v2"
     assert fake.calls[0][1] == load_system_prompt("v2")
+
+
+def test_v3_with_generique_refuses_to_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PROMPT_VERSION", "v3")
+    with pytest.raises(ValueError, match="refusal"):
+        create_app(gateway=FakeGateway(), settings=TEST_SETTINGS, profil=load_profil("generique"))
+    create_app(gateway=FakeGateway(), settings=TEST_SETTINGS, profil=load_profil("anses"))
+
+
+def test_anses_profile_answers_with_its_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
+    gateway = CitingGateway([[]], text="Les avis fournis ne permettent pas de répondre.")
+    client = TestClient(create_app(gateway=gateway, settings=TEST_SETTINGS, profil=load_profil("anses")))
+    body = _query(client, "Horaires et accès au siège ?", PUBLIC_HEADERS).json()
+    assert body["refused"] and body["answer"] == "Les avis fournis ne permettent pas de répondre."
+    fake = FakeGateway()
+    _query(TestClient(create_app(gateway=fake, settings=TEST_SETTINGS, profil=load_profil("anses"))),
+           "Horaires et accès au siège ?", PUBLIC_HEADERS)
+    assert fake.calls[0][1] == load_system_prompt("v4", load_profil("anses"))
 
 
 def test_router_settings_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1174,3 +1194,47 @@ def test_anthropic_provider_defaults_cap_to_public(monkeypatch: pytest.MonkeyPat
     response = _query(scoped_client, "Horaires du siège et grille salariale", ADMIN_HEADERS, top_k=8)
     assert response.status_code == 200
     assert gateway.passages and all(p.classification == Role.PUBLIC for p in gateway.passages)
+
+
+STATIC = Path(__file__).resolve().parent.parent / "src" / "api" / "static"
+
+
+def _fold(text: str) -> str:
+    return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
+
+
+def _visible_text(html: str) -> str:
+    """Text a person can see: between tags, placeholder/title attributes, and JS string literals."""
+    html = re.sub(r"<style.*?</style>", " ", html, flags=re.S)
+    html = re.sub(r"var SOURCES = \{.*?\};", " ", html)  # registry data labels (« Anses » as a value's source)
+    scripts = " ".join(re.findall(r"<script>(.*?)</script>", html, flags=re.S))
+    literals = " ".join(m.group(0) for m in re.finditer(r'"(?:[^"\\\n]|\\.)*"', scripts))
+    html = re.sub(r"<script>.*?</script>", " ", html, flags=re.S)
+    attributes = " ".join(re.findall(r'(?:placeholder|title|aria-label)="([^"]*)"', html))
+    return re.sub(r"<[^>]+>", " ", html) + " " + attributes + " " + literals
+
+
+def test_profil_endpoint_is_public_and_interface_only() -> None:
+    client = TestClient(create_app(gateway=FakeGateway(), settings=TEST_SETTINGS, profil=load_profil("anses")))
+    anonymous = client.get("/v1/profil")
+    assert anonymous.status_code == 200
+    assert anonymous.json() == {"outil": "Recherche dans les avis"}  # the login page needs nothing else
+    response = client.get("/v1/profil", headers=PUBLIC_HEADERS)
+    body = response.json()
+    assert body["fiche"] == "Fiche de l'avis" and body["profils"]["interne"] == "Chargé de veille"
+    assert "refus" not in body and "domaine" not in body
+    assert response.headers.get("cache-control") == "private, no-store"
+
+
+@pytest.mark.parametrize("page", ["search.html", "login.html", "values.html"])
+def test_pages_are_generic_without_profile(page: str) -> None:
+    html = (STATIC / page).read_text(encoding="utf-8")
+    found = re.findall(r"\w*(?:avis|saisine|anses|veille)\w*", _fold(_visible_text(html)))
+    assert found == [] and "innerHTML" not in html and "/v1/profil" in html
+
+
+@pytest.mark.parametrize("page", ["search.html", "login.html", "values.html"])
+def test_page_fallback_texts_are_the_generique_profile(page: str) -> None:
+    html = (STATIC / page).read_text(encoding="utf-8")
+    fallback = json.loads(re.search(r"var DEFAUT = (\{.*?\});\n", html, flags=re.S).group(1))
+    assert fallback == load_profil("generique").interface

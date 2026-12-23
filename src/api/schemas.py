@@ -142,7 +142,7 @@ class SearchHit(BaseModel):
     classification: Role
     file: str
     page: int = Field(ge=0)
-    saisine: str | None = None
+    reference: str | None = None
     published_at: str | None = None
     extract: str = Field(description="Extrait recopié tel quel.")
     highlights: list[tuple[int, int]] = Field(

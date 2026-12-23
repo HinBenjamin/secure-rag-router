@@ -1,6 +1,8 @@
 import pytest
 
+from src.core.profil import load_profil
 from src.core.router import (
+    PROMPT_VERSION,
     REFUSAL_TEXT,
     AnswerSegment,
     Citation,
@@ -76,8 +78,29 @@ def test_passage_above_cap_never_reaches_gateway() -> None:
     assert gw.calls == []
 
 
-def test_v3_prompt_states_the_refusal_phrase() -> None:
-    assert REFUSAL_TEXT in load_system_prompt("v3")
+def test_v3_prompt_states_the_anses_refusal_phrase() -> None:
+    assert load_profil("anses").refus in load_system_prompt("v3")
+
+
+def test_v4_prompt_takes_profile_sentences() -> None:
+    p = load_system_prompt("v4", load_profil("anses"))
+    assert "Les avis fournis ne permettent pas de répondre." in p and "assistant documentaire de veille scientifique" in p
+    g = load_system_prompt("v4", load_profil("generique"))
+    assert "Les documents fournis ne permettent pas de répondre." in g and "assistant documentaire." in g and "{" not in g
+    assert REFUSAL_TEXT in load_system_prompt() and PROMPT_VERSION == "v4"
+
+
+def test_router_uses_its_refusal_text() -> None:
+    gateway = ScriptedGateway(Completion("Non.", 1, 1, (AnswerSegment("Non."),)))
+    router = Router(
+        gateway=gateway,
+        small=ModelSpec(tier="small", model="s", input_usd_per_mtok=1, output_usd_per_mtok=1),
+        large=ModelSpec(tier="large", model="l", input_usd_per_mtok=1, output_usd_per_mtok=1),
+        system_prompt="s", refusal_text="Non.",
+    )
+    empty = router.generate(question="Q ?", passages=[])
+    assert empty.refused and empty.answer == "Non."
+    assert router.generate(question="Q ?", passages=[_passage("public")]).refused
 
 
 def test_no_passage_refuses_without_calling_the_model() -> None:

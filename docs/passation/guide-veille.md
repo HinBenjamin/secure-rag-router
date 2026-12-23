@@ -1,5 +1,7 @@
 # Recherche dans les avis — guide de la cellule de veille
 
+> Guide du profil Anses (`PROFIL=anses`) : les textes cités ici sont ceux de ce profil.
+
 ## Se connecter
 
 Ouvrir l'adresse donnée par la DSI, puis saisir son identifiant et son mot de passe. La session se ferme après 8 h sans activité. Après 5 erreurs, le compte est bloqué 15 minutes. En cas d'oubli ou de blocage : voir avec la DSI.

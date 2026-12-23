@@ -24,8 +24,8 @@ def logged_client(tmp_path: Path, log_path: Path, monkeypatch: pytest.MonkeyPatc
         encoding="utf-8")
     documents = tmp_path / "documents.jsonl"
     documents.write_text("".join(json.dumps({
-        "file": name, "title": "Avis", "saisine": "", "published_at": "2023", "classification": level,
-        "conclusions": ""}) + "\n" for name, level in (("pub.pdf", "public"), ("adm.pdf", "admin"))), encoding="utf-8")
+        "file": name, "title": "Avis", "reference": "", "published_at": "2023", "classification": level,
+        "summary": ""}) + "\n" for name, level in (("pub.pdf", "public"), ("adm.pdf", "admin"))), encoding="utf-8")
     pdf_dir = tmp_path / "pdf"
     pdf_dir.mkdir()
     for name in ("pub.pdf", "adm.pdf"):

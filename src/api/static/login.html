@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Connexion — Recherche dans les avis</title>
+  <title>Connexion — Recherche documentaire</title>
   <style>
     :root { --ink: #1d2a24; --muted: #5b6b63; --line: #d8dfd9; --accent: #24563f; --bg: #f6f7f4; }
     body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
@@ -20,7 +20,7 @@
 </head>
 <body>
 <main>
-  <h1>Recherche dans les avis</h1>
+  <h1 data-texte="outil">Recherche documentaire</h1>
   <form method="post" action="/connexion">
     <p id="error" role="alert" hidden>Identifiant ou mot de passe incorrect.</p>
     <label for="user_id">Identifiant</label>
@@ -32,7 +32,24 @@
   <p class="hint">Mot de passe oublié ou compte bloqué : voir avec la DSI.</p>
 </main>
 <script>
-  if (new URLSearchParams(location.search).get("erreur")) document.getElementById("error").hidden = false;
+  (function () {
+    "use strict";
+    // Textes du profil (/v1/profil). DEFAUT = profil générique, gardé si l'appel échoue.
+    var DEFAUT = {"outil": "Recherche documentaire", "exemple": "contrat fournisseur, 2024-015, article 12…", "aide_aucun": "Vérifiez l'orthographe, ou essayez un autre terme.", "fiche": "Fiche du document", "fiche_indisponible": "La fiche de ce document n'est pas disponible pour votre profil.", "chercher_dans": "Chercher dans ce document", "chercher_partout": "Chercher dans tous les documents", "aucun_dans": "dans ce document.", "aucun_partout": "dans les documents auxquels vous avez accès.", "reference": "Référence", "reference_absente": "non renseignée", "resume": "Résumé", "resume_absent": "Résumé non trouvé dans ce document.", "question_portee": "Revenir à tous les documents pour poser une question", "reponse_source": "Réponse générée à partir des documents publics — vérifiez les pages citées", "reponse_internes": "Les documents internes ne sont pas utilisés pour les réponses générées.", "dans_n": {"un": "dans {n} document", "plusieurs": "dans {n} documents"}, "total_n": {"un": "{n} document", "plusieurs": "{n} documents"}, "non_integres_n": {"un": "{n} document non intégré", "plusieurs": "{n} documents non intégrés"}, "niveaux": {"public": "Public", "interne": "Interne", "admin": "Restreint"}, "profils": {"public": "Accès public", "interne": "Accès interne", "admin": "Accès complet"}};
+    var PROFIL = DEFAUT;
+    function texte(cle) { return typeof PROFIL[cle] === "string" ? PROFIL[cle] : DEFAUT[cle]; }
+    function table(cle) { return PROFIL[cle] || DEFAUT[cle]; }
+    function compte(cle, n) { return table(cle)[n > 1 ? "plusieurs" : "un"].replace("{n}", n); }
+    var profilPret = fetch("/v1/profil").then(function (r) { return r.ok ? r.json() : DEFAUT; })
+      .catch(function () { return DEFAUT; })
+      .then(function (p) {
+        PROFIL = p;
+        document.querySelectorAll("[data-texte]").forEach(function (e) { e.textContent = texte(e.dataset.texte); });
+        document.querySelectorAll("[data-texte-placeholder]").forEach(function (e) { e.placeholder = texte(e.dataset.textePlaceholder); });
+      });
+    profilPret.then(function () { document.title = "Connexion — " + texte("outil"); });
+    if (new URLSearchParams(location.search).get("erreur")) document.getElementById("error").hidden = false;
+  })();
 </script>
 </body>
 </html>
