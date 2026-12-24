@@ -1,5 +1,7 @@
 # Conception : couche IA (réponses générées qui citent les avis)
 
+> **Scénario fictif.** Le client (« Institut Agro-Santé ») et Claire Morel sont inventés : son rôle a été joué par une IA (Claude), pour un exercice. Aucun expert du domaine n'a validé ce travail. Les documents de l'Anses, eux, sont réels.
+
 Date : 2026-12-20 · Suit la livraison 1.0.0 (phase 2) · Statut : à approuver
 
 ## 1. Intention

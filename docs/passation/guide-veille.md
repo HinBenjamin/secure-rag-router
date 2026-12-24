@@ -1,5 +1,7 @@
 # Recherche dans les avis — guide de la cellule de veille
 
+> **Scénario fictif.** Le client (« Institut Agro-Santé ») et Claire Morel sont inventés : son rôle a été joué par une IA (Claude), pour un exercice. Les documents de l'Anses, eux, sont réels.
+
 > Guide du profil Anses (`PROFIL=anses`) : les textes cités ici sont ceux de ce profil.
 
 ## Se connecter
