@@ -1,6 +1,8 @@
 # Cadrage — Recherche documentaire, Institut Agro-Santé
 
-Version : 1.0 · Date : 2026-12-17 · Validé par : Claire Morel, le 2026-12-17, avec deux précisions (intégrées ci-dessous)
+> **Scénario fictif.** Le client (« Institut Agro-Santé ») et Claire Morel sont inventés : son rôle a été joué par une IA (Claude), pour un exercice. Aucun expert du domaine n'a validé ce travail. Les documents de l'Anses, eux, sont réels.
+
+Version : 1.0 · Date : 2026-12-17 · Validé par : Claire Morel (personnage fictif), le 2026-12-17, avec deux précisions (intégrées ci-dessous)
 
 ## 1. Le besoin
 

@@ -1,5 +1,7 @@
 # Conception : phase 2, mise en production (brique 2)
 
+> **Scénario fictif.** Le client (« Institut Agro-Santé ») et Claire Morel sont inventés : son rôle a été joué par une IA (Claude), pour un exercice. Aucun expert du domaine n'a validé ce travail. Les documents de l'Anses, eux, sont réels.
+
 Date : 2026-12-18 · Suit la conception v2 (`2026-12-17-doc-ingestion-pipeline-design.md`) et la démo de fin de phase 1 · Statut : à approuver
 
 ## 1. Intention

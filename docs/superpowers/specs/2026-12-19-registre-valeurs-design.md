@@ -1,5 +1,7 @@
 # Conception : le registre des valeurs (phase 3)
 
+> **Scénario fictif.** Le client (« Institut Agro-Santé ») et Claire Morel sont inventés : son rôle a été joué par une IA (Claude), pour un exercice. Aucun expert du domaine n'a validé ce travail. Les documents de l'Anses, eux, sont réels.
+
 Date : 2026-12-19 · Suit la phase 2 (`2026-12-18-phase2-production-design.md`) · Statut : à approuver
 
 ## 1. Intention
